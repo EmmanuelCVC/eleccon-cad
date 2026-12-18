@@ -1,0 +1,73 @@
+/* ELECCON CAD — Fuentes TrueType locales sincronizadas 1:1 con el exportador PDF vectorial */
+
+@font-face {
+  font-family: 'ELECCON-RomanS';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./GOTHIC.TTF') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-RomanS';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./GOTHICB.TTF') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Arial';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./arial.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Arial';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./arialbd.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Simplex';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./consola.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Simplex';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./consolab.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-ISOCP';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./bahnschrift.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Txt';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./cour.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'ELECCON-Txt';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./courbd.ttf') format('truetype');
+}

@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELECCON CAD</title>
+  <link rel="icon" type="image/png" href="./icons/logo-eleccon.png" />
+  <link rel="stylesheet" href="./icons/material-symbols.css" />
+  <link rel="stylesheet" href="./fonts/cad-fonts.css" />
+  <script src="./fonts/pdf-fonts-bundle.js" defer></script>
+  <link rel="stylesheet" href="./src/css/base-theme.css" />
+  <link rel="stylesheet" href="./src/css/workspace.css" />
+  <link rel="stylesheet" href="./src/css/modals.css" />
+</head>
+
+<body>
+
+  <!-- BARRA SUPERIOR -->
+  <header>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <div class="brand">
+        <span class="brand-logo-wrap">
+          <img src="./icons/logo-eleccon.png" alt="Logo" class="brand-logo" />
+        </span>
+        <span>CAD</span>
+      </div>
+
+      <!-- MENÚ DESPLEGABLE DE ARCHIVOS Y AUTOCAD -->
+      <div class="file-menu-wrapper" id="fileMenuWrapper">
+        <button class="file-menu-btn" id="btnFileMenuToggle" title="Abrir menú de Archivo y Exportación AutoCAD">
+          <span><span class="material-symbols-outlined ms-icon">folder</span> Archivo</span>
+          <span class="material-symbols-outlined ms-icon ms-sm" style="opacity:0.8;">expand_more</span>
+        </button>
+        <div class="file-dropdown-menu" id="fileDropdownMenu">
+          <button id="btnNewProject" title="Crear un plano nuevo en blanco">
+            <span><span class="material-symbols-outlined ms-icon">note_add</span> Nuevo Proyecto</span>
+          </button>
+          <button id="btnLoadProject"
+            title="Abrir desde Mis Proyectos guardados o cargar un archivo .ple desde tu PC (Ctrl+O)">
+            <span><span class="material-symbols-outlined ms-icon">folder_open</span> Abrir Proyecto (.ple)</span> <span
+              class="kbd">Ctrl+O</span>
+          </button>
+          <button id="btnSaveProject" title="Guardar y sobrescribir cambios en el proyecto actual (Ctrl+S)">
+            <span><span class="material-symbols-outlined ms-icon">save</span> Guardar Proyecto</span> <span
+              class="kbd">Ctrl+S</span>
+          </button>
+          <button id="btnSaveAsProject" title="Guardar una copia con otro nombre (Ctrl+Shift+S)">
+            <span><span class="material-symbols-outlined ms-icon">save_as</span> Guardar Como...</span> <span
+              class="kbd">Ctrl+Shift+S</span>
+          </button>
+          <button id="btnExportProjectJSON"
+            title="Descargar proyecto completo en formato .ple (plano, vista, metadatos e imágenes)">
+            <span><span class="material-symbols-outlined ms-icon">download</span> Descargar copia (.ple)</span>
+          </button>
+          <div class="file-dropdown-divider"></div>
+          <button id="btnGoogleDrive" title="Conectar Google Drive para abrir y gestionar proyectos .ple en la nube">
+            <span><span class="material-symbols-outlined ms-icon">cloud</span> Google Drive (Nube)</span>
+          </button>
+          <button id="btnSaveGoogleDrive"
+            title="Guardar o actualizar los cambios del proyecto actual (.ple) en Google Drive (Ctrl+D)">
+            <span><span class="material-symbols-outlined ms-icon">cloud_upload</span> Guardar en Google Drive</span>
+            <span class="kbd">Ctrl+D</span>
+          </button>
+          <div class="file-dropdown-divider"></div>
+          <button id="btnImportDXF" title="Importar archivo .DWG (Espacio Modelo) o .DXF de AutoCAD">
+            <span><span class="material-symbols-outlined ms-icon">upload_file</span> Importar .DWG / .DXF</span>
+          </button>
+          <button id="btnExportDXF" title="Descargar archivo .DXF compatible con AutoCAD de la pestaña actual">
+            <span><span class="material-symbols-outlined ms-icon">download</span> Exportar .DXF</span>
+          </button>
+          <button id="btnExportSCR" title="Descargar script .SCR para arrastrar al modelo de AutoCAD">
+            <span><span class="material-symbols-outlined ms-icon">terminal</span> Descargar .SCR</span>
+          </button>
+          <button id="btnCopyAutoCAD" title="Copia comandos para pegar en la BARRA DE COMANDOS inferior de AutoCAD">
+            <span><span class="material-symbols-outlined ms-icon">content_copy</span> Copiar Comandos AutoCAD</span>
+          </button>
+        </div>
+        <input type="file" id="fileInputDXF" accept=".dxf,.dwg" style="display:none" />
+        <input type="file" id="fileInputProject" accept=".ple,.json" style="display:none" />
+        <input type="file" id="fileInputImageFrame" accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+          style="display:none" />
+      </div>
+
+      <!-- PESTAÑAS TIPO SWITCH: PLANO | VISTA -->
+      <div class="mode-switch" id="workspaceModeSwitch">
+        <button class="mode-tab active" data-mode="plano" id="btnModePlano">
+          <span class="material-symbols-outlined ms-icon">design_services</span> Plano
+        </button>
+        <button class="mode-tab" data-mode="vista" id="btnModeVista">
+          <span class="material-symbols-outlined ms-icon">view_quilt</span> Vista
+        </button>
+      </div>
+    </div>
+
+    <!-- CONFIGURACIÓN DE CUADRÍCULA E IMANES -->
+    <div class="toolbar-group">
+      <span class="toolbar-label" id="gridSizeToolbarLabel">Cuadrícula (m):</span>
+      <select id="gridSizeSelect" title="Tamaño de cuadrícula">
+        <option value="0.001">0.001 m (1 mm)</option>
+        <option value="0.01" selected>0.01 m (1 cm)</option>
+        <option value="0.02">0.02 m (2 cm)</option>
+        <option value="0.05">0.05 m (5 cm)</option>
+        <option value="0.1">0.10 m (10 cm)</option>
+        <option value="0.15">0.15 m (15 cm)</option>
+        <option value="0.2">0.20 m (20 cm)</option>
+        <option value="0.25">0.25 m (25 cm)</option>
+        <option value="0.5">0.50 m (50 cm)</option>
+        <option value="1">1.00 m (1 m)</option>
+      </select>
+
+      <span class="toolbar-label" style="margin-left:4px;">Opciones Cuadrícula:</span>
+      <button id="btnSnapGrid" class="active" title="Imán a la cuadrícula" aria-label="Imán a la cuadrícula"
+        style="padding:5px 7px;">
+        <span class="material-symbols-outlined ms-icon">grid_on</span>
+      </button>
+      <button id="btnSnapEnds" class="active" title="Imán a extremos y puntos medios de líneas"
+        aria-label="Imán a puntos" style="padding:5px 7px;">
+        <span class="material-symbols-outlined ms-icon">my_location</span>
+      </button>
+      <button id="btnOrtho" title="Ortogonal 90° (forzar líneas a 0° / 90°)" aria-label="Ortogonal 90°"
+        style="padding:5px 7px;">
+        <span class="material-symbols-outlined ms-icon">square_foot</span>
+      </button>
+      <button id="btnShowDims" title="Mostrar medidas sobre las líneas (Cotas)" aria-label="Cotas"
+        style="padding:5px 7px;">
+        <span class="material-symbols-outlined ms-icon">straighten</span>
+      </button>
+      <button id="btnGridTheme" title="Cambiar fondo de cuadrícula a Tema Blanco"
+        aria-label="Cambiar fondo de cuadrícula" style="padding:5px 7px;">
+        <span class="material-symbols-outlined ms-icon">light_mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ESPACIO PRINCIPAL -->
+  <div class="workspace">
+
+    <!-- PANEL IZQUIERDO: HERRAMIENTAS Y CAPAS -->
+    <aside class="left-bar" id="leftSidebar">
+      <!-- HERRAMIENTAS DE PLANO -->
+      <div id="planoToolsSection">
+        <div class="section-title">Herramientas de Dibujo</div>
+        <div class="tool-grid">
+          <button class="tool-btn active" data-tool="select" id="toolSelect">
+            <span><span class="material-symbols-outlined ms-icon">arrow_selector_tool</span> Selección</span>
+            <span class="kbd">S / Esc</span>
+          </button>
+          <button class="tool-btn" data-tool="line" id="toolLine">
+            <span><span class="material-symbols-outlined ms-icon">polyline</span> Línea</span>
+            <span class="kbd">L</span>
+          </button>
+          <button class="tool-btn" data-tool="circle" id="toolCircle">
+            <span><span class="material-symbols-outlined ms-icon">radio_button_unchecked</span> Círculo</span>
+            <span class="kbd">O</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" id="toolRect">
+            <span><span class="material-symbols-outlined ms-icon">rectangle</span> Rectángulo</span>
+            <span class="kbd">R</span>
+          </button>
+          <button class="tool-btn" data-tool="ellipse" id="toolEllipse">
+            <span><svg class="ms-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.9" aria-hidden="true">
+                <ellipse cx="12" cy="12" rx="9.5" ry="6" />
+              </svg> Elipse</span>
+            <span class="kbd">P</span>
+          </button>
+          <button class="tool-btn" data-tool="arc" id="toolArc">
+            <span><span class="material-symbols-outlined ms-icon">line_curve</span> Arco</span>
+            <span class="kbd">U</span>
+          </button>
+          <button class="tool-btn" data-tool="arrow" id="toolArrow">
+            <span><span class="material-symbols-outlined ms-icon">line_end_arrow</span> Flecha</span>
+            <span class="kbd">W</span>
+          </button>
+          <button class="tool-btn" data-tool="fill" id="toolFill">
+            <span><span class="material-symbols-outlined ms-icon">format_color_fill</span> Área</span>
+            <span class="kbd">F</span>
+          </button>
+          <button class="tool-btn" data-tool="text" id="toolText">
+            <span><span class="material-symbols-outlined ms-icon">text_fields</span> Casilla de Texto</span>
+            <span class="kbd">A</span>
+          </button>
+        </div>
+
+        <div class="section-title" style="margin-top:12px;">Herramientas Eléctricas</div>
+        <div class="tool-grid">
+          <button class="tool-btn" data-tool="wiring" id="toolWiring"
+            title="Cableado automático por catetos (2 clics; clic derecho cambia 2/3 líneas; Tab o T invierte esquina)">
+            <span><span class="material-symbols-outlined ms-icon">cable</span> Cableado</span> <span
+              class="kbd">K</span>
+          </button>
+          <button class="tool-btn" data-tool="wiringBoard" id="toolWiringBoard"
+            title="Referencia a Tablero TA automática por catetos (2 clics; clic derecho cambia 2/3 líneas; Tab o T invierte esquina)">
+            <span><span class="material-symbols-outlined ms-icon">bolt</span> Referencia a TA</span> <span
+              class="kbd">G</span>
+          </button>
+          <button class="tool-btn" data-tool="cableCalc" id="toolCableCalc">
+            <span><span class="material-symbols-outlined ms-icon">calculate</span> Calculador de Cable</span> <span
+              class="kbd">J</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- HERRAMIENTAS DE VISTA (LÁMINA / PAPEL EN MILÍMETROS, TABLAS PREDETERMINADAS, LÍNEAS Y PEGAR DIBUJOS VECTORIALES) -->
+      <div id="vistaToolsSection" style="display:none;">
+        <div class="section-title">Página / Papel (Vista en mm)</div>
+        <div class="paper-config-box">
+          <div class="paper-dim-row">
+            <div>
+              <label for="vistaPaperWidthInput">Ancho Papel (mm):</label>
+              <input type="number" id="vistaPaperWidthInput" value="900" step="10" min="50" max="50000" />
+            </div>
+            <div>
+              <label for="vistaPaperHeightInput">Alto Papel (mm):</label>
+              <input type="number" id="vistaPaperHeightInput" value="600" step="10" min="50" max="50000" />
+            </div>
+          </div>
+          <button id="btnFitVistaPaper" style="width:100%; justify-content:center; font-size:12px;">
+            <span class="material-symbols-outlined ms-icon">fit_screen</span> Encuadrar Hoja de Papel
+          </button>
+        </div>
+
+        <div class="section-title" style="margin-top:2px;">
+          <span>Cajetín de Lámina (Vista)</span>
+          <button type="button" id="btnToggleCajetinPanel" class="cajetin-mini-btn material-symbols-outlined"
+            style="font-size:15px;" title="Contraer o expandir los campos del cajetín">chevron_right</button>
+        </div>
+        <div class="paper-config-box" id="vistaCajetinConfigBox">
+          <label class="cajetin-check-row" style="font-weight:600;">
+            <input type="checkbox" id="chkVistaCajetinVisible" checked />
+            Mostrar Cajetín en la Hoja
+          </label>
+          <label class="cajetin-check-row" style="color:var(--text-muted);">
+            <input type="checkbox" id="chkVistaCajetinCoords" checked />
+            Marco exterior y coordenadas (A-G, 1-10)
+          </label>
+          <div id="vistaCajetinFieldsBody" style="display:none; flex-direction:column; gap:6px;">
+            <div class="cajetin-field">
+              <label for="cajetinProyectoInput">Proyecto:</label>
+              <input type="text" id="cajetinProyectoInput" value="ACOMETIDA - CASA - JULIO CESAR" />
+            </div>
+            <div class="cajetin-field">
+              <label for="cajetinPropietarioInput">Propietario (Nombre):</label>
+              <input type="text" id="cajetinPropietarioInput" value="JULIO CESAR GARCIA DELGADO" />
+            </div>
+            <div class="paper-dim-row">
+              <div class="cajetin-field">
+                <label for="cajetinIdentificacionInput">Identificación:</label>
+                <input type="text" id="cajetinIdentificacionInput" value="2-0629-0411" />
+              </div>
+              <div class="cajetin-field">
+                <label for="cajetinCatastroInput">Plano Catastro:</label>
+                <input type="text" id="cajetinCatastroInput" value="A-769982-2002" />
+              </div>
+            </div>
+            <div class="cajetin-field">
+              <label for="cajetinProfesionalInput">Profesional Responsable:</label>
+              <input type="text" id="cajetinProfesionalInput" value="EMMANUEL CARBALLO VARGAS IE-42857" />
+            </div>
+            <div class="cajetin-field">
+              <label for="cajetinContenidoInput">Contenido:</label>
+              <textarea id="cajetinContenidoInput" rows="3">-DIAGRAMA UNIFILAR
+-CENTRO DE CARGA GENERAL
+-NOTAS ELECTRICAS</textarea>
+            </div>
+            <div class="cajetin-field">
+              <label for="cajetinDistritoInput">Ubicación — Distrito:</label>
+              <input type="text" id="cajetinDistritoInput" value="01 UPALA" />
+            </div>
+            <div class="paper-dim-row">
+              <div class="cajetin-field">
+                <label for="cajetinCantonInput">Cantón:</label>
+                <input type="text" id="cajetinCantonInput" value="13 UPALA" />
+              </div>
+              <div class="cajetin-field">
+                <label for="cajetinProvinciaInput">Provincia:</label>
+                <input type="text" id="cajetinProvinciaInput" value="02 ALAJUELA" />
+              </div>
+            </div>
+            <div class="paper-dim-row">
+              <div class="cajetin-field">
+                <label for="cajetinFechaInput">
+                  <span>Fecha:</span>
+                  <button type="button" id="btnCajetinFechaHoy" class="cajetin-mini-btn"
+                    title="Asignar fecha actual (DD/MM/AAAA)">Hoy</button>
+                </label>
+                <input type="text" id="cajetinFechaInput" value="16/11/2026" />
+              </div>
+              <div class="cajetin-field">
+                <label for="cajetinLaminaInput">Lámina:</label>
+                <input type="text" id="cajetinLaminaInput" value="EC-3-0" />
+              </div>
+            </div>
+            <div class="table-mgmt-row" style="margin-top:2px;">
+              <button type="button" id="btnApplyVistaCajetin" class="btn-accent"
+                title="Colocar o reajustar el cajetín al tamaño actual de la hoja">
+                <span class="material-symbols-outlined ms-icon ms-sm">branding_watermark</span> Aplicar / Ajustar
+              </button>
+              <button type="button" id="btnRemoveVistaCajetin" class="btn-danger"
+                title="Quitar el cajetín de la hoja de Vista">
+                <span class="material-symbols-outlined ms-icon ms-sm">delete</span> Quitar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-title">Herramientas de Dibujo</div>
+        <div class="tool-grid">
+          <button class="tool-btn active" data-tool="select" id="toolVistaSelect">
+            <span><span class="material-symbols-outlined ms-icon">arrow_selector_tool</span> Selección</span>
+            <span class="kbd">S / Esc</span>
+          </button>
+          <button class="tool-btn" data-tool="line" id="toolVistaLine">
+            <span><span class="material-symbols-outlined ms-icon">polyline</span> Línea</span>
+            <span class="kbd">L</span>
+          </button>
+          <button class="tool-btn" data-tool="circle" id="toolVistaCircle">
+            <span><span class="material-symbols-outlined ms-icon">radio_button_unchecked</span> Círculo</span>
+            <span class="kbd">O</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" id="toolVistaRect">
+            <span><span class="material-symbols-outlined ms-icon">rectangle</span> Rectángulo</span>
+            <span class="kbd">R</span>
+          </button>
+          <button class="tool-btn" data-tool="ellipse" id="toolVistaEllipse">
+            <span><svg class="ms-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.9" aria-hidden="true">
+                <ellipse cx="12" cy="12" rx="9.5" ry="6" />
+              </svg> Elipse</span>
+            <span class="kbd">P</span>
+          </button>
+          <button class="tool-btn" data-tool="arc" id="toolVistaArc">
+            <span><span class="material-symbols-outlined ms-icon">line_curve</span> Arco</span>
+            <span class="kbd">U</span>
+          </button>
+          <button class="tool-btn" data-tool="arrow" id="toolVistaArrow">
+            <span><span class="material-symbols-outlined ms-icon">line_end_arrow</span> Flecha</span>
+            <span class="kbd">W</span>
+          </button>
+          <button class="tool-btn" data-tool="fill" id="toolVistaFill">
+            <span><span class="material-symbols-outlined ms-icon">format_color_fill</span> Área</span>
+            <span class="kbd">F</span>
+          </button>
+          <button class="tool-btn" data-tool="text" id="toolVistaText">
+            <span><span class="material-symbols-outlined ms-icon">text_fields</span> Casilla de Texto</span>
+            <span class="kbd">A</span>
+          </button>
+          <button class="tool-btn" data-tool="vistaImageFrame" id="toolVistaImageFrame">
+            <span><span class="material-symbols-outlined ms-icon">image</span> Cuadro de Imagen</span>
+            <span class="kbd">I</span>
+          </button>
+        </div>
+
+        <div class="section-title" style="margin-top:12px;">Tablas</div>
+        <div class="tool-grid">
+          <button class="tool-btn" data-tool="vistaSummaryTable" id="toolVistaSummaryTable">
+            <span><span class="material-symbols-outlined ms-icon">table_chart</span> Tabla Resumen</span> <span
+              class="kbd">E</span>
+          </button>
+          <button class="tool-btn" data-tool="vistaBoardTable" id="toolVistaBoardTable">
+            <span><span class="material-symbols-outlined ms-icon">bolt</span> Tabla Tablero (TA)</span> <span
+              class="kbd">1</span>
+          </button>
+          <button class="tool-btn" data-tool="vistaNotesTable" id="toolVistaNotesTable">
+            <span><span class="material-symbols-outlined ms-icon">edit_note</span> Tabla Notas Eléctricas</span> <span
+              class="kbd">2</span>
+          </button>
+          <button class="tool-btn" data-tool="vistaSymbolsTable" id="toolVistaSymbolsTable">
+            <span><span class="material-symbols-outlined ms-icon">category</span> Tabla Simbología</span> <span
+              class="kbd">3</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- OPCIONES DE TABLA PREDETERMINADA EN VISTA -->
+      <div id="vistaSummaryOptionsBox"
+        style="display:none; background:var(--bg-dark); padding:8px; border-radius:6px; border:1px solid var(--border);">
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Tamaño de Tabla (1 =
+          mínimo):</label>
+        <input type="number" id="vistaSummaryScaleInput" value="2" step="0.25" min="1" max="20"
+          style="width:100%; margin-bottom:4px;" />
+        <div id="vistaNotesWidthOptionsBox"
+          style="display:none; margin-top:6px; padding-top:6px; border-top:1px solid var(--border);">
+          <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Ancho de Notas
+            Eléctricas (mm):</label>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" id="vistaNotesWidthInput" value="240" step="10" min="90" max="880" style="flex:1;" />
+            <button type="button" id="btnVistaNotesWidthAuto" style="padding:3px 7px; font-size:10px;"
+              title="Restablecer ancho automático proporcional">Auto</button>
+          </div>
+          <div id="vistaNotesWidthHint" style="font-size:10px; color:var(--text-muted); margin-top:3px;">Mín: ~94 mm
+            (título) · Máx: 880 mm</div>
+        </div>
+        <div id="vistaSymbolsWidthOptionsBox"
+          style="display:none; margin-top:6px; padding-top:6px; border-top:1px solid var(--border);">
+          <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Ancho col.
+            Descripción (mm):</label>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="number" id="vistaSymbolsDescWidthInput" value="160" step="10" min="54" max="852"
+              style="flex:1;" />
+            <button type="button" id="btnVistaSymbolsWidthAuto" style="padding:3px 7px; font-size:10px;"
+              title="Restablecer ancho automático proporcional">Auto</button>
+          </div>
+          <div id="vistaSymbolsWidthHint" style="font-size:10px; color:var(--text-muted); margin-top:3px;">Mín: ~54 mm ·
+            Máx: 852 mm</div>
+        </div>
+        <p style="font-size:10.5px; color:var(--text-muted); line-height:1.3; margin-top:4px;">
+          Gira la <b>rueda del ratón</b> para subir o bajar el tamaño antes de hacer clic (mínimo <b>1</b>). <b>Cada
+            casilla es una entrada de texto</b> (doble clic sobre cualquier casilla para escribir o editar).
+        </p>
+      </div>
+
+      <!-- OPCIONES DE PEGAR DIBUJO VECTORIAL EN VISTA -->
+      <div id="vistaPasteOptionsBox"
+        style="display:none; background:var(--bg-dark); padding:8px; border-radius:6px; border:1px solid var(--border);">
+        <div id="vistaPasteRatioBadge"
+          style="font-size:12px; font-weight:700; color:#00ff88; background:rgba(0,255,136,0.10); border:1px solid rgba(0,255,136,0.35); border-radius:4px; padding:5px 7px; margin-bottom:7px; text-align:center;">
+          ESCALA 1:50 (1m → 20mm)
+        </div>
+        <label for="vistaPasteRatioNInput"
+          style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Relación de Escala (1 :
+          N):</label>
+        <input type="number" id="vistaPasteRatioNInput" value="50" step="5" min="0.5" max="10000"
+          style="width:100%; margin-bottom:6px;" />
+        <label for="vistaPasteScaleInput"
+          style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Factor de Tamaño (1m Plano
+          → mm Vista):</label>
+        <input type="number" id="vistaPasteScaleInput" value="20" step="1" min="0.05" max="5000"
+          style="width:100%; margin-bottom:6px;" />
+        <label
+          style="display:flex; align-items:center; gap:6px; font-size:11px; color:var(--text); cursor:pointer; margin-bottom:6px;">
+          <input type="checkbox" id="chkVistaPasteAddScaleLabel" checked style="width:auto;" />
+          <span>Agregar texto <b>ESCALA 1:N</b> abajo del dibujo</span>
+        </label>
+        <p style="font-size:10.5px; color:var(--text-muted); line-height:1.3;">
+          Por defecto <b>1:50</b> (1 m = 20 mm). Gira la <b>rueda del ratón</b> para cambiar N y ver la escala en vivo
+          antes de hacer clic.
+        </p>
+      </div>
+
+      <div id="wallThicknessBox"
+        style="display:none; background:var(--bg-dark); padding:8px; border-radius:6px; border:1px solid var(--border);">
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Grosor de Muro
+          (m):</label>
+        <input type="number" id="wallThicknessInput" value="0.15" step="0.01" min="0.01" max="1.0"
+          style="width:100%;" />
+      </div>
+
+      <div id="wiringOptionsBox"
+        style="display:none; background:var(--bg-dark); padding:8px; border-radius:6px; border:1px solid var(--border);">
+        <div id="wiringCatetosOptionsWrap">
+          <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Radio de Curva
+            Esquina
+            (m):</label>
+          <input type="number" id="wiringCornerRadiusInput" value="0.10" step="0.01" min="0" max="5.0"
+            style="width:100%; margin-bottom:6px;"
+            title="Radio de la curva en la esquina de los catetos (0 = esquina recta 90°)" />
+          <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Orientación Catetos
+            (Tab / T):</label>
+          <select id="wiringCornerOrderSelect" style="width:100%; margin-bottom:6px;"
+            title="Define qué cateto sale primero del elemento 1 (también puedes pulsar Tab o T al conectar)">
+            <option value="vh" selected>Vertical → Horizontal</option>
+            <option value="hv">Horizontal → Vertical</option>
+          </select>
+        </div>
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Separación al Bloque
+          (m):</label>
+        <input type="number" id="wiringGapInput" value="0.001" step="0.001" min="0" max="1.0"
+          style="width:100%; margin-bottom:6px;" />
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Radio Punto Extremo
+          (m):</label>
+        <input type="number" id="wiringDotInput" value="0.003" step="0.001" min="0.001" max="0.5"
+          style="width:100%; margin-bottom:6px;" />
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Letra Tablero por
+          defecto (T&lt;Letra&gt;/N):</label>
+        <input type="text" id="wiringBoardLetterInput" value="A" maxlength="4" style="width:100%;"
+          title="Por defecto usa A (TA/1, TA/2...). Puedes editar el texto en el plano con doble clic." />
+      </div>
+
+      <div id="textOptionsBox"
+        style="display:none; background:var(--bg-dark); padding:8px; border-radius:6px; border:1px solid var(--border);">
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Escribir
+          Texto:</label>
+        <input type="text" id="textContentInput" placeholder="Ej: SALA, COCINA, C1..." value="TEXTO"
+          style="width:100%; margin-bottom:6px;" />
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Fuente
+          (AutoCAD):</label>
+        <select id="textFontSelect" style="width:100%; margin-bottom:6px;">
+          <option value="RomanS">RomanS (romans.shx - Técnica)</option>
+          <option value="Arial" selected>Arial (arial.ttf - Estándar)</option>
+          <option value="Simplex">Simplex (simplex.shx - Simple)</option>
+          <option value="ISOCP">ISOCP (isocp.shx - Norma ISO)</option>
+          <option value="Txt">TXT / Monotxt (txt.shx - Nativa)</option>
+        </select>
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Altura / Tamaño de
+          Letra (m):</label>
+        <input type="number" id="textHeightInput" value="0.12" step="0.01" min="0.005" max="10.0"
+          style="width:100%; margin-bottom:6px;" />
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Rotación (°) [Tecla
+          T]:</label>
+        <input type="number" id="textRotationInput" value="0" step="15" min="0" max="360" style="width:100%;" />
+      </div>
+
+      <div>
+        <div class="section-title">Edición de Selección</div>
+        <div class="tool-grid">
+          <button class="tool-btn" data-tool="move" id="toolMove">
+            <span><span class="material-symbols-outlined ms-icon">open_with</span> Mover Selección</span> <span
+              class="kbd">M</span>
+          </button>
+          <button class="tool-btn" data-tool="copy" id="toolCopy">
+            <span><span class="material-symbols-outlined ms-icon">content_copy</span> Copiar Selección</span> <span
+              class="kbd">C</span>
+          </button>
+          <button class="tool-btn" data-tool="scale" id="toolScale">
+            <span><span class="material-symbols-outlined ms-icon">open_in_full</span> Escalar Selección</span> <span
+              class="kbd">E</span>
+          </button>
+          <button class="tool-btn" data-tool="measure" id="toolMeasure">
+            <span><span class="material-symbols-outlined ms-icon">straighten</span> Medir Distancia</span> <span
+              class="kbd">D</span>
+          </button>
+          <button class="tool-btn" data-tool="cota" id="toolCota">
+            <span><span class="material-symbols-outlined ms-icon">width</span> Cota</span> <span class="kbd">I</span>
+          </button>
+          <button class="tool-btn" id="btnCopyForVista"
+            title="Copiar los elementos seleccionados como dibujo vectorial para pegarlos en la pestaña Vista (Ctrl+C)">
+            <span><span class="material-symbols-outlined ms-icon">content_copy</span> Copiar Dibujo Vectorial</span>
+            <span class="kbd">Ctrl+C</span>
+          </button>
+          <button class="tool-btn" data-tool="vistaPaste" id="toolVistaPaste" style="display:none;"
+            title="Pegar el dibujo vectorial copiado desde Plano en la hoja de Vista (Ctrl+V)">
+            <span><span class="material-symbols-outlined ms-icon">content_paste</span> Pegar Dibujo Vectorial</span>
+            <span class="kbd">Ctrl+V</span>
+          </button>
+          <button class="tool-btn" id="btnSelectAll">
+            <span><span class="material-symbols-outlined ms-icon">select_all</span> Seleccionar Todo</span> <span
+              class="kbd">Ctrl+A</span>
+          </button>
+          <button class="tool-btn" id="btnRotateSel">
+            <span><span class="material-symbols-outlined ms-icon">rotate_right</span> Rotar 90° Selección</span> <span
+              class="kbd">Espacio/T</span>
+          </button>
+          <button class="tool-btn" id="btnMirrorH">
+            <span><span class="material-symbols-outlined ms-icon">flip</span> Espejo Horizontal</span> <span
+              class="kbd">H</span>
+          </button>
+          <button class="tool-btn" id="btnMirrorV">
+            <span><span class="material-symbols-outlined ms-icon ms-rot90">flip</span> Espejo Vertical</span> <span
+              class="kbd">V</span>
+          </button>
+          <button class="tool-btn" id="btnExplodeBlock">
+            <span><span class="material-symbols-outlined ms-icon">all_out</span> Explotar Bloque / Grupo</span> <span
+              class="kbd">X</span>
+          </button>
+          <button class="tool-btn btn-danger" id="btnDeleteSel">
+            <span><span class="material-symbols-outlined ms-icon">delete</span> Borrar Selección</span> <span
+              class="kbd">Supr</span>
+          </button>
+          <button class="tool-btn" data-tool="pan" id="toolPan">
+            <span><span class="material-symbols-outlined ms-icon">pan_tool</span> Mover Vista</span> <span
+              class="kbd">Espacio</span>
+          </button>
+        </div>
+        <div style="display:flex; gap:5px; margin-top:6px;">
+          <button id="btnUndo" style="flex:1; justify-content:center;" title="Ctrl+Z"><span
+              class="material-symbols-outlined ms-icon ms-sm">undo</span> Deshacer</button>
+          <button id="btnRedo" style="flex:1; justify-content:center;" title="Ctrl+Y"><span
+              class="material-symbols-outlined ms-icon ms-sm">redo</span> Rehacer</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">
+          <span>Capas</span>
+          <button type="button" id="btnAddLayer" class="cajetin-mini-btn"
+            title="Crear una nueva capa personalizada para este proyecto">+ Nueva</button>
+        </div>
+        <div class="layer-list" id="layerList"></div>
+      </div>
+
+      <div style="margin-top:auto; display:flex; flex-direction:column; gap:6px;">
+        <button id="btnCenterView" style="justify-content:center;"><span
+            class="material-symbols-outlined ms-icon">center_focus_strong</span> Centrar Origen (0,0)</button>
+        <button id="btnClearCanvas" class="btn-danger" style="justify-content:center;"><span
+            class="material-symbols-outlined ms-icon">cleaning_services</span> Limpiar Plano</button>
+      </div>
+    </aside>
+
+    <!-- SEPARADOR REDIMENSIONABLE (COMO EN VS CODE) -->
+    <div class="sidebar-resizer" id="leftSidebarResizer"
+      title="Arrastra horizontalmente para cambiar el ancho del panel izquierdo (Doble clic para restablecer)"></div>
+
+    <!-- LIENZO CENTRAL -->
+    <main class="canvas-container" id="canvasContainer">
+      <canvas id="cadCanvas"></canvas>
+
+      <!-- Flecha para esconder o mostrar toda la estructura de herramientas de la izquierda -->
+      <button type="button" class="left-sidebar-toggle-btn material-symbols-outlined" id="btnToggleLeftSidebar"
+        aria-expanded="true" style="font-size:18px;" title="Esconder panel de herramientas">chevron_left</button>
+
+      <!-- Flecha para esconder o mostrar el panel de bloques de la derecha (Plano y Vista) -->
+      <button type="button" class="right-sidebar-toggle-btn material-symbols-outlined" id="btnToggleRightSidebar"
+        aria-expanded="true" style="font-size:18px;" title="Esconder panel de bloques">chevron_right</button>
+
+      <!-- Tooltip contextual al pasar el puntero sobre botones de herramientas -->
+      <div class="tool-hover-tooltip" id="toolHoverTooltip" role="tooltip"></div>
+
+      <!-- Mensajes flotantes temporales en la parte superior central de la cuadrícula -->
+      <div id="toast">Notificación</div>
+
+      <!-- Botón flotante esquina superior derecha para imprimir/exportar la hoja de Vista en PDF -->
+      <button class="floating-print-btn" id="btnPrintVistaPDF" title="Imprimir o guardar la hoja de Vista en PDF">
+        <span class="material-symbols-outlined ms-icon">print</span> Imprimir
+      </button>
+
+      <!-- Panel flotante del Calculador de Distancia de Cable en Plano -->
+      <div class="cable-calc-panel" id="cableCalcPanel">
+        <div class="cable-calc-header">
+          <span class="cable-calc-title">
+            <span class="material-symbols-outlined ms-icon">calculate</span>
+            <span>Calculador de Cable</span>
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:4px;">
+            <button type="button" class="board-circuit-picker-close" id="btnReloadAwgTable"
+              title="Recargar tabla de resistencias desde datos_tecnicos/resistencias_awg.js"
+              style="width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center;">
+              <span class="material-symbols-outlined ms-icon ms-sm">sync</span>
+            </button>
+            <button type="button" class="board-circuit-picker-close" id="btnCloseCableCalc"
+              title="Cerrar calculador">×</button>
+          </span>
+        </div>
+        <div class="cable-calc-tabs">
+          <button type="button" class="cable-calc-tab active" id="btnCableCalcTabSingle">Conjunto / Circuito</button>
+          <button type="button" class="cable-calc-tab" id="btnCableCalcTabAll">Todos los Circuitos</button>
+        </div>
+        <div class="cable-calc-body" id="cableCalcSingleView">
+          <div id="cableCalcSummaryArea"></div>
+
+          <div class="cable-calc-section">
+            <div class="cable-calc-section-title">
+              <span>Opciones de Cálculo (Opcionales)</span>
+              <button type="button" id="btnCableCalcResetOpts" class="cajetin-mini-btn"
+                title="Poner opciones en 0 (solo medida exacta del plano)">En 0</button>
+            </div>
+            <label class="cajetin-check-row">
+              <input type="checkbox" id="chkCableCalcGround" />
+              <span>Sumar conductor de tierra física (+1 hilo)</span>
+            </label>
+            <div class="cable-calc-grid2">
+              <div class="cable-calc-field">
+                <label for="inpCableBoxExtra">Sobrante / salida (m):</label>
+                <input type="number" id="inpCableBoxExtra" value="0" min="0" max="5" step="0.05" />
+              </div>
+              <div class="cable-calc-field">
+                <label for="inpCableWastePct">Holgura / reserva (%):</label>
+                <input type="number" id="inpCableWastePct" value="0" min="0" max="100" step="1" />
+              </div>
+              <div class="cable-calc-field">
+                <label for="inpCableDropsCount">Bajantes (cantidad):</label>
+                <input type="number" id="inpCableDropsCount" value="0" min="0" max="200" step="1" />
+              </div>
+              <div class="cable-calc-field">
+                <label for="inpCableDropHeight">Altura bajante (m):</label>
+                <input type="number" id="inpCableDropHeight" value="1.80" min="0" max="20" step="0.1" />
+              </div>
+            </div>
+            <div class="cable-calc-field" style="margin-top:2px;">
+              <label for="inpCableBoardDist">Tramo adicional al Tablero TA (m):</label>
+              <div style="display:flex; gap:5px; align-items:center;">
+                <input type="number" id="inpCableBoardDist" value="0" min="0" max="500" step="0.1" style="flex:1;" />
+                <button type="button" id="btnCablePickBoard" class="cajetin-mini-btn"
+                  style="padding:4px 8px; font-size:11px; white-space:nowrap;"
+                  title="Haz clic en el Tablero (TA) en el plano para medir la distancia ortogonal automática">
+                  <span class="material-symbols-outlined ms-icon ms-sm">my_location</span> Marcar TA
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="cable-calc-section" id="cableCalcSegmentsSection" style="display:none;">
+            <div class="cable-calc-section-title">
+              <span id="cableCalcSegmentsTitle">Desglose por Tramo</span>
+              <button type="button" id="btnCableToggleSegments" class="cajetin-mini-btn">Ver</button>
+            </div>
+            <div class="cable-calc-list" id="cableCalcSegmentsList" style="display:none;"></div>
+          </div>
+        </div>
+
+        <div class="cable-calc-body" id="cableCalcAllView" style="display:none;">
+          <div id="cableCalcAllSummary"></div>
+          <div class="cable-calc-list" id="cableCalcAllList" style="max-height:300px;"></div>
+        </div>
+
+        <div class="cable-calc-actions">
+          <button type="button" class="btn-accent" id="btnCableCopySummary" title="Copiar cálculo al portapapeles">
+            <span class="material-symbols-outlined ms-icon ms-sm">content_copy</span> Copiar
+          </button>
+          <button type="button" id="btnCablePlaceLabel" title="Colocar etiqueta con el resumen en el plano">
+            <span class="material-symbols-outlined ms-icon ms-sm">text_fields</span> Etiquetar
+          </button>
+          <button type="button" id="btnCableClearSelection" title="Limpiar circuito seleccionado">
+            <span class="material-symbols-outlined ms-icon ms-sm">cleaning_services</span> Limpiar
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra flotante contextual en Vista cuando se selecciona Tabla Tablero o Tabla Simbología -->
+      <div class="vista-table-quickbar" id="vistaTableQuickBar"></div>
+
+      <!-- Entrada numérica directa estilo AutoCAD -->
+      <div class="dynamic-input-box" id="dynamicInputBox">
+        <span style="font-size:11px; color:var(--text-muted);" id="dynamicDistLabel">Dist (m):</span>
+        <input type="text" id="dynamicDistInput" placeholder="Ej: 3.50" />
+      </div>
+
+      <!-- Editor de texto en línea directamente sobre una casilla de tabla -->
+      <div class="inline-cell-editor" id="inlineCellEditorBox">
+        <textarea id="inlineCellTextarea" placeholder="Escribe en esta casilla..."></textarea>
+        <div class="inline-cell-bar">
+          <span><b>Enter</b>: Guardar · <b>Shift+Enter</b>: Salto · <b>Tab</b>: Sig. casilla</span>
+          <button type="button" id="btnInlineCellMore" title="Abrir opciones de fuente y tamaño"><span
+              class="material-symbols-outlined ms-icon ms-sm">tune</span> Fuente</button>
+        </div>
+      </div>
+
+      <!-- Tooltip con el nombre del bloque al pasar el puntero sobre él -->
+      <div class="block-hover-tooltip" id="blockHoverTooltip"></div>
+
+      <!-- Selector flotante de circuitos de TABLERO DE DISTRIBUCIÓN (TA) al hacer clic derecho a la flecha de referencia -->
+      <div class="board-circuit-picker" id="boardCircuitPickerBox">
+        <div class="board-circuit-picker-header">
+          <span id="boardCircuitPickerTitle" style="display:inline-flex; align-items:center; gap:5px;"><span
+              class="material-symbols-outlined ms-icon ms-sm">bolt</span> Circuitos (TA)</span>
+          <button type="button" class="board-circuit-picker-close" id="btnCloseBoardCircuitPicker"
+            title="Cerrar">×</button>
+        </div>
+        <div class="board-circuit-picker-list" id="boardCircuitPickerList"></div>
+      </div>
+    </main>
+
+    <!-- PANEL DERECHO: BLOQUES (PLANO Y VISTA) -->
+    <aside class="right-bar" id="rightSidebar">
+      <div>
+        <div class="section-title">
+          <span id="blocksPanelTitle">Bloques Guardados</span>
+          <span id="blockCountBadge" style="color:var(--accent);">0</span>
+        </div>
+        <button id="btnCreateBlock" class="btn-accent" style="width:100%; justify-content:center; padding:8px;">
+          <span class="material-symbols-outlined ms-icon">add_box</span> Crear Bloque desde Selección (B)
+        </button>
+      </div>
+
+      <div class="blocks-list" id="blocksList"></div>
+
+      <div style="border-top:1px solid var(--border); padding-top:10px; display:flex; gap:5px;">
+        <button id="btnExportBlocks" title="Exportar biblioteca de bloques (Plano y Vista)"
+          style="flex:1; justify-content:center; font-size:11px; padding:6px 4px;">
+          <span class="material-symbols-outlined ms-icon ms-sm">upload</span> Exportar
+        </button>
+        <button id="btnImportBlocks" title="Importar biblioteca de bloques (Plano y Vista)"
+          style="flex:1; justify-content:center; font-size:11px; padding:6px 4px;">
+          <span class="material-symbols-outlined ms-icon ms-sm">download</span> Importar
+        </button>
+        <button id="btnClearBlocks" class="btn-danger" title="Limpiar todos los bloques guardados de Plano y Vista"
+          style="flex:1; justify-content:center; font-size:11px; padding:6px 4px;">
+          <span class="material-symbols-outlined ms-icon ms-sm">cleaning_services</span> Limpiar
+        </button>
+        <input type="file" id="fileInputBlocks" accept=".json" style="display:none" />
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- BARRA DE ESTADO INFERIOR -->
+  <footer>
+    <div class="status-group">
+      <span>X: <span class="status-val" id="statusX">0.00</span> <span id="statusUnitX">m</span></span>
+      <span>Y: <span class="status-val" id="statusY">0.00</span> <span id="statusUnitY">m</span></span>
+      <span id="statusSegment" style="display:none;">
+        | Longitud: <span class="status-val" id="statusLen" style="color:#58a6ff;">0.00 m</span>
+        (<span class="status-val" id="statusAngle">0°</span>)
+      </span>
+      <button type="button" class="cloud-status-btn" id="btnFooterGoogleDrive"
+        title="Abrir Google Drive para guardar y sincronizar proyectos .ple en la nube (Ctrl+D)">
+        <span class="material-symbols-outlined ms-icon ms-sm" id="statusCloudDriveIcon">cloud_off</span>
+        <span id="statusCloudDriveText">Google Drive</span>
+      </button>
+    </div>
+    <div class="status-docname" id="statusDocName" title="Plano abierto"><span
+        class="material-symbols-outlined ms-icon ms-sm">draft</span> Sin título</div>
+    <div class="status-group">
+      <span>Elementos: <span class="status-val" id="statusTotal">0</span></span>
+      <span>Seleccionados: <span class="status-val" id="statusSelected">0</span></span>
+      <span>Acercamiento: <span class="status-val" id="statusZoom">100%</span></span>
+    </div>
+  </footer>
+
+  <!-- MODAL PARA CREAR BLOQUE -->
+  <div class="modal-backdrop" id="modalBlock">
+    <div class="modal">
+      <h3><span class="material-symbols-outlined ms-icon">deployed_code</span> Guardar Selección como Bloque</h3>
+      <div class="form-row">
+        <label>Nombre del Bloque (sin espacios raros para AutoCAD DXF):</label>
+        <input type="text" id="inputBlockName" placeholder="Ej: Puerta_090, Ventana_150, Baño_Tipo" />
+      </div>
+      <div class="form-row">
+        <label>Categoría / Etiqueta:</label>
+        <select id="inputBlockCategory">
+          <option value="Arquitectura">Arquitectura (Muros, Puertas, Ventanas)</option>
+          <option value="Mobiliario">Mobiliario / Baños / Cocina</option>
+          <option value="Eléctrico">Eléctrico / Simbología</option>
+          <option value="Estructura">Estructura (Columnas, Módulos)</option>
+          <option value="Habitaciones">Habitaciones / Módulos Completos</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Punto Base de Inserción (Pivote):</label>
+        <select id="inputBlockPivot">
+          <option value="bottom-left">Esquina Inferior Izquierda (Recomendado)</option>
+          <option value="center">Centro Geométrico del Bloque</option>
+          <option value="top-left">Esquina Superior Izquierda</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text);">
+          <input type="checkbox" id="chkConvertSelectionToBlock" checked />
+          Reemplazar las líneas seleccionadas actuales por una instancia de este bloque
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelBlock">Cancelar</button>
+        <button id="btnSaveBlockConfirm" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon ms-sm">save</span> Guardar Bloque</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA EDITAR / ELIMINAR BLOQUE (CLIC DERECHO SOBRE EL BLOQUE) -->
+  <div class="modal-backdrop" id="modalEditBlock">
+    <div class="modal">
+      <h3><span class="material-symbols-outlined ms-icon">settings</span> Editar Información del Bloque</h3>
+      <div class="form-row">
+        <label>Nombre del Bloque (sin espacios raros para AutoCAD DXF):</label>
+        <input type="text" id="inputEditBlockName" placeholder="Ej: Puerta_090, Ventana_150, Baño_Tipo" />
+      </div>
+      <div class="form-row">
+        <label>Categoría / Etiqueta:</label>
+        <select id="inputEditBlockCategory">
+          <option value="Arquitectura">Arquitectura (Muros, Puertas, Ventanas)</option>
+          <option value="Mobiliario">Mobiliario / Baños / Cocina</option>
+          <option value="Eléctrico">Eléctrico / Simbología</option>
+          <option value="Estructura">Estructura (Columnas, Módulos)</option>
+          <option value="Habitaciones">Habitaciones / Módulos Completos</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Punto Base de Inserción (Pivote):</label>
+        <select id="inputEditBlockPivot">
+          <option value="keep" selected>Mantener punto base actual</option>
+          <option value="bottom-left">Esquina Inferior Izquierda (Recomendado)</option>
+          <option value="center">Centro Geométrico del Bloque</option>
+          <option value="top-left">Esquina Superior Izquierda</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button id="btnDeleteBlockFromModal" class="btn-danger" style="margin-right:auto;"
+          title="Eliminar este bloque de la biblioteca">
+          <span class="material-symbols-outlined ms-icon ms-sm">delete</span> Eliminar Bloque
+        </button>
+        <button id="btnCancelEditBlock">Cancelar</button>
+        <button id="btnSaveEditBlockConfirm" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon ms-sm">save</span> Guardar Cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA IMPORTAR ARCHIVOS .DWG (ESPACIO MODELO) / .DXF DE AUTOCAD -->
+  <div class="modal-backdrop" id="modalImportDXF">
+    <div class="modal" style="width:495px;">
+      <h3><span class="material-symbols-outlined ms-icon">upload_file</span> Importar Archivo .DWG / .DXF
+        (AutoCAD)</h3>
+      <div class="form-row">
+        <label>1. Seleccionar archivo .DWG (Espacio Modelo) o .DXF (o arrástralo al plano):</label>
+        <button id="btnChooseDXFFile" class="btn-accent" style="justify-content:center; padding:8px;">
+          <span class="material-symbols-outlined ms-icon">folder_open</span> Elegir archivo .DWG o .DXF...
+        </button>
+        <span id="dxfFileNameLabel" style="font-size:11.5px; color:var(--snap-color); margin-top:2px;"></span>
+      </div>
+      <div class="form-row" id="rowDWGSkipHiddenLayers"
+        style="display:none; flex-direction:row; align-items:center; gap:8px;">
+        <input type="checkbox" id="chkDWGSkipHiddenLayers" checked />
+        <label for="chkDWGSkipHiddenLayers" style="margin:0; cursor:pointer;">Omitir capas apagadas o congeladas del
+          .DWG (solo Espacio Modelo)</label>
+      </div>
+      <div class="form-row">
+        <label>O pega aquí texto DXF / comandos AutoCAD (_LINE, _CIRCLE, LIST):</label>
+        <textarea id="textareaDXFPaste" rows="3"
+          placeholder="Puedes pegar contenido de un archivo .DXF o comandos _LINE x1,y1 x2,y2..."
+          style="width:100%; background:var(--bg-dark); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:8px; font-family:Consolas,monospace; font-size:11.5px;"></textarea>
+      </div>
+      <div class="form-row">
+        <label>Escala de unidades hacia la pestaña actual:</label>
+        <select id="selectDXFScale">
+          <option value="auto" selected>Automático según el archivo ($INSUNITS → pestaña actual)</option>
+          <option value="1">1:1 — Misma unidad que la pestaña actual (sin multiplicar)</option>
+          <option value="0.001">Milímetros a Metros (1 unid = 1 mm → ÷1000)</option>
+          <option value="0.01">Centímetros a Metros (1 unid = 1 cm → ÷100)</option>
+          <option value="0.0254">Pulgadas a Metros (1 unid = 1 in → ×0.0254)</option>
+          <option value="0.3048">Pies a Metros (1 unid = 1 ft → ×0.3048)</option>
+          <option value="1000">Metros a Milímetros (1 unid = 1 m → ×1000 en Vista)</option>
+          <option value="10">Centímetros a Milímetros (1 unid = 1 cm → ×10 en Vista)</option>
+          <option value="25.4">Pulgadas a Milímetros (1 unid = 1 in → ×25.4 en Vista)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Capa destino en el proyecto:</label>
+        <select id="selectDXFTargetLayer">
+          <option value="auto" selected>Automático (mapear a capas del programa)</option>
+          <option value="ARQUITECTURA">Capa dedicada "Arquitectura (DWG)" (fondo gris para trazar encima)</option>
+          <option value="active">Capa activa actual</option>
+        </select>
+      </div>
+      <div class="form-row" id="rowDXFFitToVistaSheet" style="flex-direction:row; align-items:center; gap:8px;">
+        <input type="checkbox" id="chkDXFFitToVistaSheet" checked />
+        <label for="chkDXFFitToVistaSheet" style="margin:0; cursor:pointer;">En Vista, escalar proporcionalmente si
+          excede el papel</label>
+      </div>
+      <div class="form-row">
+        <label>Posición al insertar en el plano:</label>
+        <select id="selectDXFPlacement">
+          <option value="center-view" selected>Traer al centro de la vista actual (Recomendado)</option>
+          <option value="origin">Colocar esquina inferior izquierda en el Origen (0,0)</option>
+          <option value="original">Mantener coordenadas originales exactas del archivo</option>
+        </select>
+      </div>
+      <div id="dxfImportPreviewInfo"
+        style="display:none; background:var(--bg-dark); border:1px solid var(--border-input); border-radius:6px; padding:7px 10px; font-size:11.5px; line-height:1.45; color:var(--text);">
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelImportDXF">Cancelar</button>
+        <button id="btnConfirmImportDXF" class="btn-success"><span
+            class="material-symbols-outlined ms-icon ms-sm">upload_file</span> Insertar Trazos en el Plano</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA EXPORTAR .DXF COMPATIBLE CON AUTOCAD (.DWG COPY/PASTE) -->
+  <div class="modal-backdrop" id="modalExportDXF">
+    <div class="modal" style="width:510px;">
+      <h3><span class="material-symbols-outlined ms-icon">download</span> Exportar .DXF para AutoCAD (Escala y Bloques)
+      </h3>
+      <div class="form-row">
+        <label>Unidades y escala de exportación ($INSUNITS):</label>
+        <select id="selectExportDXFUnit">
+          <option value="meters_1_1">Metros (1:1) — $INSUNITS = 6 (AutoCAD escala automático al pegar en .DWG)</option>
+          <option value="mm_x1000">Milímetros (×1000) — $INSUNITS = 4 (Para .DWG dibujados en mm)</option>
+          <option value="cm_x100">Centímetros (×100) — $INSUNITS = 5 (Para .DWG dibujados en cm)</option>
+          <option value="mm_1_1">Milímetros nativo / Hoja Vista (1:1) — $INSUNITS = 4</option>
+          <option value="unitless_1_1">Sin unidades (1:1) — $INSUNITS = 0</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Cómo exportar luces, símbolos y bloques al .DXF:</label>
+        <select id="selectExportDXFBlockMode">
+          <option value="explode" selected>Desagrupar en vectores sueltos (LINE, CIRCLE, SOLID — Recomendado)</option>
+          <option value="blocks">Bloques nativos AutoCAD (BLOCK + INSERT con unidades sincronizadas)</option>
+        </select>
+      </div>
+      <div class="form-row" id="rowExportDXFUniqueBlocks" style="flex-direction:row; align-items:center; gap:8px;">
+        <input type="checkbox" id="chkExportDXFUniqueBlocks" checked />
+        <label for="chkExportDXFUniqueBlocks" style="margin:0; cursor:pointer;">Prefijo único en bloques (CGS_) para
+          evitar colisión con bloques del .DWG destino</label>
+      </div>
+      <div class="form-row" style="flex-direction:row; align-items:center; gap:8px;">
+        <input type="checkbox" id="chkExportDXFZeroOrigin" />
+        <label for="chkExportDXFZeroOrigin" style="margin:0; cursor:pointer;">Mover esquina mínima del plano cerca del
+          origen (0, 0)</label>
+      </div>
+      <div class="form-row">
+        <label>Versión del formato DXF:</label>
+        <select id="selectExportDXFVersion">
+          <option value="AC1015" selected>AutoCAD 2000+ (AC1015 — Conserva metros/mm reales al copiar y pegar)</option>
+          <option value="AC1009">AutoCAD R12 (AC1009 — Compatibilidad clásica)</option>
+        </select>
+      </div>
+      <div id="exportDXFSummary"
+        style="background:var(--bg-dark); border:1px solid var(--border-input); border-radius:6px; padding:8px 10px; font-size:11.5px; line-height:1.45; color:var(--text);">
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelExportDXF">Cancelar</button>
+        <button id="btnConfirmExportDXF" class="btn-success"><span
+            class="material-symbols-outlined ms-icon ms-sm">download</span> Descargar .DXF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA GUARDAR / RENOMBRAR PROYECTO LOCAL -->
+  <div class="modal-backdrop" id="modalSaveProject">
+    <div class="modal" style="width:430px;">
+      <h3 id="titleModalSaveProject"><span class="material-symbols-outlined ms-icon">save</span> Guardar Proyecto (.ple)
+      </h3>
+      <div class="form-row">
+        <label for="inputSaveProjectName">Nombre del proyecto:</label>
+        <input type="text" id="inputSaveProjectName" placeholder="Ej: Proyecto_Casa_CFIA" />
+      </div>
+      <div style="font-size:11.5px; color:var(--text-muted); line-height:1.45; margin-bottom:10px;">
+        Se guarda en tu lista local de proyectos dentro del programa. Los próximos <b>Ctrl+S</b> sobrescribirán este
+        mismo proyecto sin descargar archivos repetidos.
+      </div>
+      <label
+        style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); cursor:pointer; margin-bottom:12px;">
+        <input type="checkbox" id="chkSaveAlsoDownloadJSON" style="width:auto;" />
+        <span>Descargar también una copia <b>.ple</b> en Descargas</span>
+      </label>
+      <div class="modal-actions">
+        <button id="btnCancelSaveProject">Cancelar</button>
+        <button id="btnConfirmSaveProject" class="btn-success"><span
+            class="material-symbols-outlined ms-icon ms-sm">save</span> Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA ABRIR DESDE MIS PROYECTOS GUARDADOS O CARGAR UN .PLE DESDE LA PC -->
+  <div class="modal-backdrop" id="modalOpenProject">
+    <div class="modal" style="width:520px; max-width:94vw;">
+      <h3><span class="material-symbols-outlined ms-icon">folder_open</span> Mis Proyectos Guardados (.ple)</h3>
+      <div
+        style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" id="btnImportProjectFromPC" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon">folder_open</span> Cargar archivo .PLE desde mi
+          PC</button>
+        <span style="font-size:11px; color:var(--text-muted);">También puedes arrastrar un .ple o .dxf al lienzo</span>
+      </div>
+      <div id="savedProjectsList"
+        style="max-height:320px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; border:1px solid var(--border); border-radius:6px; padding:8px; background:var(--bg-panel-alt); margin-bottom:12px;">
+      </div>
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:10px;">
+        Al abrir cualquier proyecto (o cargar un <b>.ple</b> desde tu PC), <b>Ctrl+S</b> sobrescribirá sus cambios
+        directamente aquí sin generar copias repetidas.
+      </div>
+      <div class="modal-actions">
+        <button id="btnCloseOpenProject">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA EDITAR CASILLA DE TEXTO AL HACER DOBLE CLIC -->
+  <div class="modal-backdrop" id="modalEditText">
+    <div class="modal" style="width:420px;">
+      <h3><span class="material-symbols-outlined ms-icon">text_fields</span> Editar Casilla de Texto</h3>
+      <div class="form-row">
+        <label>Contenido del Texto (usa Enter para varias líneas):</label>
+        <textarea id="inputEditTextContent" rows="3" placeholder="Escribe el texto..."
+          style="width:100%; background:var(--bg-panel-alt); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:8px; font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+      </div>
+      <div class="form-row">
+        <label>Fuente (Las 5 más usadas en AutoCAD):</label>
+        <select id="selectEditTextFont">
+          <option value="RomanS">RomanS (romans.shx — Técnica Clásica AutoCAD)</option>
+          <option value="Arial">Arial (arial.ttf — TrueType Estándar AutoCAD)</option>
+          <option value="Simplex">Simplex (simplex.shx — Trazo Simple Rápido)</option>
+          <option value="ISOCP">ISOCP (isocp.shx — Norma ISO Ingeniería)</option>
+          <option value="Txt">TXT / Monotxt (txt.shx — Nativa Original AutoCAD)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label id="labelEditTextHeightUnit">Tamaño / Altura de Letra:</label>
+        <input type="number" id="inputEditTextHeight" value="0.12" step="0.01" min="0.005" max="10.0" />
+      </div>
+      <div class="form-row">
+        <label>Rotación (°):</label>
+        <input type="number" id="inputEditTextRotation" value="0" step="15" min="0" max="360" />
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelEditText">Cancelar</button>
+        <button id="btnConfirmEditText" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon ms-sm">save</span> Guardar Cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA AJUSTAR UNA COTA AL HACER DOBLE CLIC -->
+  <div class="modal-backdrop" id="modalEditCota">
+    <div class="modal" style="width:360px;">
+      <h3><span class="material-symbols-outlined ms-icon">width</span> Ajustar Cota</h3>
+      <div class="form-row">
+        <label for="inputEditCotaSize">Valor de tamaño (<b>1</b> = estándar compacto de 0.5m):</label>
+        <input type="number" id="inputEditCotaSize" value="1" step="0.25" min="0.25" max="10" />
+      </div>
+      <div class="form-row" style="gap:6px;">
+        <label style="font-size:11px; color:var(--text-muted);">Accesos rápidos:</label>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <button type="button" class="cota-size-preset" data-size="0.5"
+            style="flex:1; justify-content:center; padding:5px;">0.5</button>
+          <button type="button" class="cota-size-preset" data-size="1"
+            style="flex:1; justify-content:center; padding:5px;">1</button>
+          <button type="button" class="cota-size-preset" data-size="1.5"
+            style="flex:1; justify-content:center; padding:5px;">1.5</button>
+          <button type="button" class="cota-size-preset" data-size="2"
+            style="flex:1; justify-content:center; padding:5px;">2</button>
+          <button type="button" class="cota-size-preset" data-size="3"
+            style="flex:1; justify-content:center; padding:5px;">3</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="selectEditCotaTextPos">Posición del valor de la cota:</label>
+        <select id="selectEditCotaTextPos">
+          <option value="center">En medio de la línea (por defecto)</option>
+          <option value="outside">Arriba / A la par de la línea</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelEditCota">Cancelar</button>
+        <button id="btnConfirmEditCota" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon ms-sm">check</span> Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA ELEGIR BLOQUE / SÍMBOLO AL HACER DOBLE CLIC EN CASILLA DE SIMBOLOGÍA -->
+  <div class="modal-backdrop" id="modalPickSymbolBlock">
+    <div class="modal" style="width:540px; max-width:94vw;">
+      <h3><span class="material-symbols-outlined ms-icon">category</span> Elegir Bloque</h3>
+      <div id="pickSymbolRowSubtitle" style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
+        Selecciona un bloque existente de tu biblioteca o de Bloques de Vista para insertarlo en la casilla de Símbolo.
+      </div>
+      <div class="form-row" style="margin-bottom:8px;">
+        <input type="text" id="inputFilterSymbolBlock" placeholder="Buscar bloque de biblioteca o de Vista..."
+          style="width:100%;" />
+      </div>
+      <div id="symbolBlockPickerList"
+        style="max-height:360px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(112px, 1fr)); gap:8px; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-panel-alt); margin-bottom:10px;">
+      </div>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button type="button" id="btnClearPickedSymbol" class="btn-danger"><span
+            class="material-symbols-outlined ms-icon ms-sm">ink_eraser</span> Dejar en blanco</button>
+        <button type="button" id="btnCancelPickSymbolBlock">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA GUARDAR / IMPRIMIR PDF DE VISTA (OPCIONES, CAPAS OCG Y VERIFICACIÓN) -->
+  <div class="modal-backdrop" id="modalSaveVistaPDF">
+    <div class="modal" style="width:490px; max-width:95vw; max-height:92vh; overflow-y:auto;">
+      <h3><span class="material-symbols-outlined ms-icon">print</span> Imprimir / Guardar PDF de Vista</h3>
+
+      <div class="form-row">
+        <label for="inputSaveVistaPdfName">Nombre del archivo PDF:</label>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input type="text" id="inputSaveVistaPdfName" placeholder="Ej: PE-1_Plano_Electrico" style="flex:1;" />
+          <span style="font-size:12px; color:var(--text-muted); font-family:Consolas, monospace;">.pdf</span>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label>Modo de color de líneas y elementos:</label>
+        <div class="pdf-color-mode-group">
+          <button type="button" class="pdf-color-mode-btn active" id="btnPdfModeBW" data-mode="bw">
+            <span class="material-symbols-outlined ms-icon ms-sm">dark_mode</span> Blanco y Negro
+          </button>
+          <button type="button" class="pdf-color-mode-btn" id="btnPdfModeColor" data-mode="layer">
+            <span class="material-symbols-outlined ms-icon ms-sm">format_color_fill</span> Colores de Capa
+          </button>
+        </div>
+      </div>
+
+      <div class="pdf-opt-grid">
+        <div class="form-row" style="margin-bottom:0;">
+          <label for="selectPdfBaseLineWidth">Grosor base de línea:</label>
+          <select id="selectPdfBaseLineWidth">
+            <option value="0" selected>Fino estándar (0 mm)</option>
+            <option value="0.10">0.10 mm (muy fino)</option>
+            <option value="0.15">0.15 mm (técnico fino)</option>
+            <option value="0.20">0.20 mm (técnico medio)</option>
+            <option value="0.25">0.25 mm (estándar plano)</option>
+            <option value="0.35">0.35 mm (grueso)</option>
+          </select>
+        </div>
+        <div class="form-row" style="margin-bottom:0;" id="rowPdfImagesMode">
+          <label for="selectPdfImagesMode">Imágenes incrustadas (en B/N):</label>
+          <select id="selectPdfImagesMode">
+            <option value="color" selected>Mantener a color</option>
+            <option value="grayscale">Escala de grises</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row" style="margin-top:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+          <label style="margin:0;">Capas a incluir (seleccionables en el visor PDF):</label>
+          <div style="display:flex; gap:4px;">
+            <button type="button" id="btnPdfLayersAll" class="cajetin-mini-btn"
+              title="Marcar todas las capas">Todas</button>
+            <button type="button" id="btnPdfLayersDefault" class="cajetin-mini-btn"
+              title="Restaurar según visibilidad e impresión del proyecto">Predet.</button>
+          </div>
+        </div>
+        <div class="pdf-layers-checklist" id="pdfLayersChecklist"></div>
+      </div>
+
+      <div class="form-row" style="margin-top:4px;">
+        <div class="pdf-preflight-box" id="pdfPreflightSummary"></div>
+      </div>
+
+      <div class="form-row" style="margin-top:4px;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:var(--text);">
+          <input type="checkbox" id="chkSaveVistaPdfPreview" checked style="width:auto;" />
+          <span>Abrir vista previa del PDF en nueva pestaña después de guardar</span>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnCancelSaveVistaPDF">Cancelar</button>
+        <button type="button" id="btnConfirmSaveVistaPDF" class="btn-accent"><span
+            class="material-symbols-outlined ms-icon ms-sm">save_as</span> Guardar PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA RECORTAR Y ROTAR IMAGEN EN CUADRO DE VISTA -->
+  <div class="modal-backdrop" id="modalCropImageFrame">
+    <div class="modal" style="width:700px; max-width:96vw; max-height:94vh; overflow-y:auto;">
+      <h3><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"
+          style="vertical-align:-3px;margin-right:4px;" aria-hidden="true">
+          <path
+            d="M17 21v-4H7q-.825 0-1.412-.587T5 15V5H1V3h4V1h2v14h14v2h-2v4h-2Zm0-8V7H9V5h8q.825 0 1.413.588T19 7v6h-2Z" />
+        </svg> Recortar y Rotar Imagen</h3>
+
+      <div class="img-crop-toolbar">
+        <div class="img-crop-tool-group">
+          <button type="button" id="btnCropRotCCW" class="cajetin-mini-btn" title="Rotar 90° a la izquierda">
+            <span class="material-symbols-outlined ms-icon ms-sm" style="transform:scaleX(-1);">rotate_right</span> -90°
+          </button>
+          <button type="button" id="btnCropRotCW" class="cajetin-mini-btn" title="Rotar 90° a la derecha">
+            <span class="material-symbols-outlined ms-icon ms-sm">rotate_right</span> +90°
+          </button>
+        </div>
+
+        <div class="img-crop-tool-group" style="flex:1; min-width:190px;">
+          <span style="color:var(--text-muted); white-space:nowrap;">Ángulo:</span>
+          <input type="range" id="rangeCropAngle" min="-180" max="180" step="0.5" value="0"
+            style="flex:1; min-width:80px; accent-color:var(--accent);" />
+          <input type="number" id="inputCropAngle" min="-180" max="180" step="0.5" value="0"
+            style="width:62px; padding:3px 5px; font-size:11.5px; text-align:center;" />
+          <span style="color:var(--text-muted);">°</span>
+          <button type="button" id="btnCropAngleZero" class="cajetin-mini-btn" title="Enderezar a 0°">0°</button>
+        </div>
+
+        <div class="img-crop-tool-group">
+          <span style="color:var(--text-muted); white-space:nowrap;">Proporción:</span>
+          <select id="selectCropAspect" style="width:auto; padding:3px 6px; font-size:11.5px;">
+            <option value="free" selected>Libre</option>
+            <option value="original">Original</option>
+            <option value="1">1:1 (Cuadrado)</option>
+            <option value="1.3333">4:3</option>
+            <option value="1.5">3:2</option>
+            <option value="1.7778">16:9</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="img-crop-stage">
+        <canvas id="cropImageCanvas"></canvas>
+      </div>
+
+      <div class="img-crop-info">
+        <span id="cropImageHint">Arrastra las esquinas o bordes para recortar, o arrastra el centro para mover el
+          área.</span>
+        <span id="cropImageDims"></span>
+      </div>
+
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button type="button" id="btnResetCropImage" title="Restaurar imagen original sin recorte ni rotación">
+          <span class="material-symbols-outlined ms-icon ms-sm">undo</span> Restablecer
+        </button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="btnCancelCropImage">Cancelar</button>
+          <button type="button" id="btnApplyCropImage" class="btn-accent">
+            <span class="material-symbols-outlined ms-icon ms-sm">check</span> Aplicar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE GOOGLE DRIVE (ALMACENAMIENTO Y SINCRONIZACIÓN EN LA NUBE) -->
+  <div class="modal-backdrop" id="modalGoogleDrive">
+    <div class="modal" style="width:600px; max-width:95vw; max-height:90vh; overflow-y:auto;">
+      <h3><span class="material-symbols-outlined ms-icon">cloud</span> Google Drive — Proyectos en la Nube (.ple)</h3>
+
+      <!-- Estado de cuenta y conexión -->
+      <div class="gdrive-card">
+        <div class="gdrive-row">
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="gdriveConnectionBadge" class="gdrive-badge">Desconectado</span>
+              <span id="gdriveAccountLabel" style="font-size:12px; color:var(--text);">Sin cuenta vinculada</span>
+            </div>
+            <div id="gdriveFolderSummary" style="font-size:11px; color:var(--text-muted);">
+              Carpeta en Drive: <b>ELECCON CAD</b>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" id="btnDriveConnect" class="btn-accent">
+              <span class="material-symbols-outlined ms-icon ms-sm">cloud</span> Conectar Google
+            </button>
+            <button type="button" id="btnDriveRefresh" style="display:none;"
+              title="Actualizar lista de proyectos en Google Drive">
+              <span class="material-symbols-outlined ms-icon ms-sm">sync</span> Actualizar
+            </button>
+            <button type="button" id="btnDriveDisconnect" class="btn-danger" style="display:none;"
+              title="Desconectar sesión actual de Google Drive">
+              <span class="material-symbols-outlined ms-icon ms-sm">logout</span> Desconectar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Guardar / Actualizar proyecto actual en la nube -->
+      <div class="gdrive-card">
+        <div class="gdrive-row">
+          <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; color:var(--text-muted);">Guardar
+            proyecto actual en Google Drive</span>
+          <span id="gdriveActiveLinkBadge" style="font-size:11px; color:var(--text-muted);">Aún no vinculado a
+            Drive</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input type="text" id="inputDriveFileName" placeholder="Nombre del proyecto en la nube" style="flex:1;" />
+          <span style="font-size:12px; color:var(--text-muted); font-family:Consolas, monospace;">.ple</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" id="btnDriveSaveCurrent" class="btn-success" style="flex:1; justify-content:center;">
+            <span class="material-symbols-outlined ms-icon ms-sm">cloud_upload</span> Guardar / Actualizar en Drive
+          </button>
+          <button type="button" id="btnDriveSaveCopy" style="justify-content:center;">
+            <span class="material-symbols-outlined ms-icon ms-sm">save_as</span> Guardar copia nueva
+          </button>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); cursor:pointer;">
+          <input type="checkbox" id="chkDriveAutoSync" checked style="width:auto;" />
+          <span>Sincronizar automáticamente con Google Drive al guardar (<b>Ctrl+S</b>)</span>
+        </label>
+      </div>
+
+      <!-- Lista de proyectos .ple almacenados en Google Drive -->
+      <div class="gdrive-card">
+        <div class="gdrive-row">
+          <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; color:var(--text-muted);">Proyectos
+            en Google Drive</span>
+          <input type="text" id="inputDriveSearch" placeholder="Buscar .ple..."
+            style="width:210px; padding:4px 8px; font-size:12px;" />
+        </div>
+        <div class="gdrive-file-list" id="gdriveFilesList">
+          <div style="padding:16px; text-align:center; color:var(--text-muted); font-size:12px;">
+            Conecta tu cuenta de Google Drive para ver, abrir o actualizar tus proyectos <b>.ple</b> en la nube.
+          </div>
+        </div>
+      </div>
+
+      <!-- Configuración OAuth 2.0 y opciones de conexión -->
+      <div class="gdrive-card" style="margin-bottom:6px;">
+        <div class="gdrive-row">
+          <span style="font-size:11.5px; font-weight:700; text-transform:uppercase; color:var(--text-muted);">
+            <span class="material-symbols-outlined ms-icon ms-sm" style="vertical-align:middle;">settings</span>
+            Configuración de Google Drive API
+          </span>
+          <button type="button" id="btnToggleDriveConfig" style="padding:3px 8px; font-size:11px;">Mostrar /
+            Ocultar</button>
+        </div>
+        <div id="gdriveConfigBody" style="display:none; flex-direction:column; gap:8px;">
+          <div id="gdriveProtocolNotice"
+            style="font-size:11px; color:var(--text-muted); line-height:1.4; background:var(--bg-panel); padding:7px 9px; border-radius:5px; border:1px solid var(--border);">
+          </div>
+          <div class="form-row" style="margin:0;">
+            <label for="inputDriveClientId">ID de cliente Google OAuth 2.0 (Aplicación Web):</label>
+            <input type="text" id="inputDriveClientId"
+              placeholder="Ej: 1234567890-abcdefg.apps.googleusercontent.com" />
+          </div>
+          <div class="form-row" style="margin:0;">
+            <label for="inputDriveFolderName">Carpeta en Google Drive:</label>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="inputDriveFolderName" value="ELECCON CAD" style="flex:1;" />
+              <button type="button" id="btnDriveSaveConfig" class="btn-accent">Guardar config</button>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--border); padding-top:8px;">
+            <label for="inputDriveManualToken"
+              style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">
+              Acceso rápido con Token OAuth 2.0 manual (opcional — funciona incluso en <code>file://</code>):
+            </label>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="inputDriveManualToken" placeholder="ya29.a0..."
+                style="flex:1; font-family:Consolas, monospace; font-size:11.5px;" />
+              <button type="button" id="btnDriveUseManualToken">Conectar con Token</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnCloseGoogleDrive">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE METADATOS E INFORMACIÓN DEL ARCHIVO (.PLE) -->
+  <div class="modal-backdrop" id="modalFileMetadata">
+    <div class="modal" style="width:520px; max-width:94vw; max-height:88vh; overflow-y:auto;">
+      <h3><span class="material-symbols-outlined ms-icon">description</span> Información y Metadatos del Archivo</h3>
+      <div id="fileMetadataContent" class="meta-grid"></div>
+      <div class="modal-actions">
+        <button type="button" id="btnCloseFileMetadata" class="btn-accent">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PARA CREAR / EDITAR CAPA DEL PROYECTO (.PLE) -->
+  <div class="modal-backdrop" id="modalLayer">
+    <div class="modal" style="width:410px; max-width:94vw;">
+      <h3 id="titleModalLayer"><span class="material-symbols-outlined ms-icon">category</span> Nueva Capa</h3>
+      <div class="form-row">
+        <label for="inputLayerName">Nombre de la capa:</label>
+        <input type="text" id="inputLayerName" placeholder="Ej: Iluminación, Tomacorrientes, A/C..." maxlength="40" />
+      </div>
+      <div class="form-row">
+        <label for="inputLayerColor">Color de los elementos:</label>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="color" id="inputLayerColor" value="#38bdf8"
+            style="width:48px; height:32px; padding:2px; background:var(--bg-dark); border:1px solid var(--border); border-radius:5px; cursor:pointer;" />
+          <input type="text" id="inputLayerColorHex" value="#38bdf8" maxlength="7"
+            style="flex:1; font-family:Consolas, monospace; text-transform:uppercase;" />
+        </div>
+        <div class="layer-color-swatches" id="layerColorSwatches"></div>
+        <div class="layer-preview-strip">
+          <div class="layer-preview-chip" id="layerPreviewDark" style="background:#14171c; color:#ffffff;">
+            <span id="layerPreviewDarkLine"
+              style="display:inline-block;width:24px;height:3px;border-radius:2px;background:#38bdf8;"></span>
+            <span>Fondo Oscuro</span>
+          </div>
+          <div class="layer-preview-chip" id="layerPreviewLight" style="background:#ffffff; color:#111827;">
+            <span id="layerPreviewLightLine"
+              style="display:inline-block;width:24px;height:3px;border-radius:2px;background:#0284c7;"></span>
+            <span>Fondo Blanco / PDF</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-row" style="gap:6px;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text);">
+          <input type="checkbox" id="chkLayerAutoContrast" checked style="width:auto;" />
+          <span>Ajustar contraste automático en Fondo Blanco y PDF</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text);">
+          <input type="checkbox" id="chkLayerPrintable" checked style="width:auto;" />
+          <span>Imprimir esta capa en PDF</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="btnDeleteLayerFromModal" class="btn-danger" style="margin-right:auto; display:none;"
+          title="Eliminar esta capa personalizada (sus elementos pasarán a Muros / Paredes)">
+          <span class="material-symbols-outlined ms-icon ms-sm">delete</span> Eliminar
+        </button>
+        <button type="button" id="btnCancelLayerModal">Cancelar</button>
+        <button type="button" id="btnConfirmLayerModal" class="btn-accent">
+          <span class="material-symbols-outlined ms-icon ms-sm">save</span> Guardar Capa
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./src/js/01-state-storage.js"></script>
+  <script src="./src/js/02-init-blocks.js"></script>
+  <script src="./src/js/03-geometry-snap.js"></script>
+  <script src="./src/js/04-render-canvas.js"></script>
+  <script src="./src/js/05-selection-wire.js"></script>
+  <script src="./src/js/06-cable-calc.js"></script>
+  <script src="./src/js/07-vista-tables.js"></script>
+  <script src="./src/js/08-events-edit.js"></script>
+  <script src="./src/js/09-blocks-ui.js"></script>
+  <script src="./src/js/10-import-cad.js"></script>
+  <script src="./src/js/11-export-cad-pdf.js"></script>
+  <script src="./src/js/12-layers-projects.js"></script>
+</body>
+
+</html>
