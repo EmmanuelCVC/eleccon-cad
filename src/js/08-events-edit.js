@@ -2720,6 +2720,11 @@ function onGlobalKeyDown(e) {
       closeBoardCircuitPicker();
       return;
     }
+    const necMenuOpen = document.getElementById('qbBoardCircuitTypeMenu');
+    if (necMenuOpen && necMenuOpen.classList.contains('open')) {
+      closeNecTypeDropdownMenu();
+      return;
+    }
     if (state.cellLinkPicker) {
       cancelCellLinkPicker();
       return;

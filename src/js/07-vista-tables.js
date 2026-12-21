@@ -2648,18 +2648,155 @@ function findVistaBoardSummaryCells(groupId, entitiesList = state.entities) {
 // CATÁLOGO NEC (ART. 220 PARTE III) Y CÁLCULOS DEL TABLERO DE DISTRIBUCIÓN
 // =========================================================================
 const NEC_CIRCUIT_TYPES = [
-  { id: 1, shortLabel: 'Iluminación general', label: '1 · Iluminación general', group: 'general', necRef: 'Tabla 220.42' },
-  { id: 2, shortLabel: 'Tomacorrientes generales', label: '2 · Tomacorrientes generales', group: 'general', necRef: 'Tabla 220.42' },
-  { id: 3, shortLabel: 'Tomas cocina (peq. electrodom.)', label: '3 · Tomas cocina (peq. electrodom.)', group: 'general', necRef: 'Art. 220.52(A)' },
-  { id: 4, shortLabel: 'Lavandería', label: '4 · Lavandería', group: 'general', necRef: 'Art. 220.52(B)' },
-  { id: 5, shortLabel: 'Baño', label: '5 · Baño', group: 'general', necRef: 'Tabla 220.42' },
-  { id: 6, shortLabel: 'Cocina eléctrica', label: '6 · Cocina eléctrica', group: 'range', necRef: 'Tabla 220.55' },
-  { id: 7, shortLabel: 'Electrodoméstico fijo', label: '7 · Electrodoméstico fijo', group: 'fixed', necRef: 'Art. 220.53' },
-  { id: 8, shortLabel: 'Secadora eléctrica', label: '8 · Secadora eléctrica', group: 'dryer', necRef: 'Art. 220.54' },
-  { id: 9, shortLabel: 'A/C o Calefacción', label: '9 · A/C o Calefacción', group: 'hvac', necRef: 'Art. 220.60' },
-  { id: 10, shortLabel: 'Carga especial (100%)', label: '10 · Carga especial (100%)', group: 'direct100', necRef: '100% directo' },
-  { id: 0, shortLabel: 'Reserva / No computa', label: '0 · Reserva / No computa', group: 'exclude', necRef: 'Excluido' }
+  {
+    id: 1, shortLabel: 'Iluminación general', label: '1 · Iluminación general', group: 'general', necRef: 'Tabla 220.42',
+    examples: 'Lámparas de techo, bombillos LED, ojos de buey, apliques de pared, iluminación de pasillos/exterior y ventiladores de techo con luz.',
+    ruleSummary: 'Se suma al Bloque General (primeros 3000 W al 100%, resto hasta 120 kW al 35%).',
+    defaults: { desc: 'LUCES GENERALES', watts: '1500', volts: '120', fn: '12', t: '12', insul: 'THHN', prot: 'AFCI', poles: '1', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 2, shortLabel: 'Tomacorrientes generales', label: '2 · Tomacorrientes generales', group: 'general', necRef: 'Tabla 220.42',
+    examples: 'Tomacorrientes de sala, dormitorios, oficina, TV, computadoras, lámparas de mesa, cargadores y aparatos portátiles comunes.',
+    ruleSummary: 'Se suma al Bloque General (Tabla 220.42).',
+    defaults: { desc: 'TOMAS GENERALES', watts: '1500', volts: '120', fn: '12', t: '12', insul: 'THHN', prot: 'AFCI', poles: '1', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 3, shortLabel: 'Tomas cocina (peq. electrodom.)', label: '3 · Tomas cocina (peq. electrodom.)', group: 'general', necRef: 'Art. 220.52(A)',
+    examples: 'Licuadora, cafetera, tostadora, olla arrocera, freidora de aire, batidora, microondas de sobre, refrigeradora y tomas de desayunador/comedor.',
+    ruleSummary: 'Pequeños electrodomésticos de cocina (1500 VA c/u); entra al Bloque General (Tabla 220.42).',
+    defaults: { desc: 'TOMAS COCINA', watts: '1500', volts: '120', fn: '12', t: '12', insul: 'THHN', prot: 'GFCI', poles: '1', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 4, shortLabel: 'Lavandería', label: '4 · Lavandería', group: 'general', necRef: 'Art. 220.52(B)',
+    examples: 'Lavadora de ropa, plancha y tomacorrientes del cuarto de pilas o área de lavado.',
+    ruleSummary: 'Circuito de lavandería (1500 VA); entra al Bloque General (Tabla 220.42).',
+    defaults: { desc: 'LAVANDERIA', watts: '1500', volts: '120', fn: '12', t: '12', insul: 'THHN', prot: 'GFCI', poles: '1', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 5, shortLabel: 'Baño', label: '5 · Baño', group: 'general', necRef: 'Tabla 220.42',
+    examples: 'Tomacorrientes GFCI del lavatorio, secadora de cabello, rasuradora eléctrica y cepillo dental eléctrico.',
+    ruleSummary: 'Entra al Bloque General (usualmente 0 W si ya se contabilizó en el cálculo general).',
+    defaults: { desc: 'BAÑO', watts: '0 (Nota 10)', volts: '120', fn: '12', t: '12', insul: 'THHN', prot: 'GFCI', poles: '1', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 6, shortLabel: 'Cocina eléctrica', label: '6 · Cocina eléctrica', group: 'range', necRef: 'Tabla 220.55',
+    examples: 'Cocina eléctrica residencial, plantilla de inducción o vitrocerámica, horno eléctrico empotrado y cocina doméstica 240 V.',
+    ruleSummary: 'Tabla 220.55 Columna C (1 unidad ≤ 12 kW → hasta 8000 W; >12 kW +5% por kW adicional).',
+    defaults: { desc: 'COCINA', watts: '8000', volts: '240', fn: '6', t: '8', insul: 'THHN', prot: 'GFCI', poles: '2', amps: '50', conduit: 'PVC - 25' }
+  },
+  {
+    id: 7, shortLabel: 'Electrodoméstico fijo', label: '7 · Electrodoméstico fijo', group: 'fixed', necRef: 'Art. 220.53',
+    examples: 'Termoducha / calentador de agua (de paso o tanque), bomba de agua o hidroneumático, portón eléctrico, lavavajillas, triturador, extractor o microondas empotrado.',
+    ruleSummary: 'Con menos de 4 equipos fijos entra al 100%; con 4 o más equipos se aplica 75%.',
+    defaults: { desc: 'CALENTADOR DE AGUA', watts: '6000', volts: '240', fn: '6', t: '8', insul: 'THHN', prot: 'GFCI', poles: '2', amps: '50', conduit: 'PVC - 25' }
+  },
+  {
+    id: 8, shortLabel: 'Secadora eléctrica', label: '8 · Secadora eléctrica', group: 'dryer', necRef: 'Art. 220.54',
+    examples: 'Secadora de ropa eléctrica doméstica de 240 V.',
+    ruleSummary: 'Mínimo 5000 W o potencia de placa (la mayor) por unidad; Tabla 220.54 si hay 5 o más.',
+    defaults: { desc: 'SECADORA ELECTRICA', watts: '5000', volts: '240', fn: '10', t: '10', insul: 'THHN', prot: 'GFCI', poles: '2', amps: '30', conduit: 'PVC - 19' }
+  },
+  {
+    id: 9, shortLabel: 'Aire acondicionado', label: '9 · Aire acondicionado', group: 'hvac_cooling', necRef: 'Art. 220.60',
+    examples: 'Equipos Mini-Split, aire acondicionado de ventana, unidades condensadoras centrales y sistemas de enfriamiento.',
+    ruleSummary: '100% (cargas no coincidentes: se toma el mayor entre el total de A/C y el total de Calefacción).',
+    defaults: { desc: 'AIRE ACONDICIONADO', watts: '2400', volts: '240', fn: '12', t: '12', insul: 'THHN', prot: 'ESTÁNDAR', poles: '2', amps: '20', conduit: 'PVC - 13' }
+  },
+  {
+    id: 10, shortLabel: 'Carga especial (100%)', label: '10 · Carga especial (100%)', group: 'direct100', necRef: '100% directo',
+    examples: 'Cargador de vehículo eléctrico (EV), subtablero o alimentador secundario, jacuzzi/sauna, soldadora o equipo que se desee computar al 100% sin reducción.',
+    ruleSummary: 'Entra siempre al 100% directo en la carga demandada.',
+    defaults: { desc: 'CARGA ESPECIAL', watts: '3600', volts: '240', fn: '10', t: '10', insul: 'THHN', prot: 'GFCI', poles: '2', amps: '30', conduit: 'PVC - 19' }
+  },
+  {
+    id: 11, shortLabel: 'Calefacción eléctrica', label: '11 · Calefacción eléctrica', group: 'hvac_heating', necRef: 'Art. 220.51',
+    examples: 'Calefactores eléctricos fijos de espacio, radiadores eléctricos de pared, piso radiante eléctrico y resistencias de calefacción ambiental.',
+    ruleSummary: '100% (cargas no coincidentes Art. 220.60: compite contra el total de A/C y entra la mayor).',
+    defaults: { desc: 'CALEFACCION ELECTRICA', watts: '3000', volts: '240', fn: '10', t: '10', insul: 'THHN', prot: 'ESTÁNDAR', poles: '2', amps: '20', conduit: 'PVC - 19' }
+  },
+  {
+    id: 0, shortLabel: 'Reserva / No computa', label: '0 · Reserva / No computa', group: 'exclude', necRef: 'Excluido',
+    examples: 'Espacio libre de reserva en el tablero para futuras ampliaciones (sin carga conectada).',
+    ruleSummary: 'Excluido del cálculo de carga total, demanda y corrientes por fase (0 W).',
+    defaults: { desc: 'RESERVA', watts: '', volts: '', fn: '', t: '', insul: '', prot: '', poles: '', amps: '', conduit: '' }
+  }
 ];
+
+let _necTypeTooltipTimer = null;
+
+function hideNecTypeHoverTooltip() {
+  if (_necTypeTooltipTimer) {
+    clearTimeout(_necTypeTooltipTimer);
+    _necTypeTooltipTimer = null;
+  }
+  const tip = document.getElementById('toolHoverTooltip');
+  if (tip && tip.dataset && tip.dataset.mode === 'necType') {
+    tip.classList.remove('visible');
+    tip.style.display = 'none';
+    delete tip.dataset.mode;
+  }
+}
+
+function showNecTypeHoverTooltip(anchorEl, typeId) {
+  const tip = document.getElementById('toolHoverTooltip');
+  if (!tip || !anchorEl) return;
+  const meta = getNecCircuitTypeMeta(typeId);
+  if (!meta) return;
+
+  if (typeof hideToolHoverTooltip === 'function') hideToolHoverTooltip();
+  tip.dataset.mode = 'necType';
+  tip.innerHTML =
+    `<div style="margin-bottom:4px;">${msIcon('bolt', 'ms-sm')} <b>${escapeHtml(meta.label)}</b> <span style="color:var(--accent-light);font-size:11px;">(${escapeHtml(meta.necRef)})</span></div>` +
+    `<div style="margin-bottom:4px;"><b>Ejemplos:</b> ${escapeHtml(meta.examples || '')}</div>` +
+    `<div style="color:var(--text-muted);font-size:11px;">${escapeHtml(meta.ruleSummary || '')}</div>`;
+  tip.style.display = 'block';
+
+  const rect = anchorEl.getBoundingClientRect();
+  const tipW = tip.offsetWidth || 340;
+  const tipH = tip.offsetHeight || 84;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+
+  let left = rect.right + 10;
+  if (left + tipW > vw - 10) {
+    left = Math.max(8, rect.left - tipW - 10);
+  }
+  let top = rect.top + (rect.height - tipH) * 0.5;
+  top = Math.max(8, Math.min(vh - tipH - 8, top));
+
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+  tip.classList.add('visible');
+}
+
+function scheduleNecTypeHoverTooltip(anchorEl, typeId, delayMs = 1000) {
+  if (_necTypeTooltipTimer) {
+    clearTimeout(_necTypeTooltipTimer);
+    _necTypeTooltipTimer = null;
+  }
+  _necTypeTooltipTimer = setTimeout(() => {
+    _necTypeTooltipTimer = null;
+    showNecTypeHoverTooltip(anchorEl, typeId);
+  }, delayMs);
+}
+
+function closeNecTypeDropdownMenu() {
+  hideNecTypeHoverTooltip();
+  const menu = document.getElementById('qbBoardCircuitTypeMenu');
+  const btn = document.getElementById('qbBoardCircuitTypeBtn');
+  if (menu) menu.classList.remove('open');
+  if (btn) btn.classList.remove('open');
+}
+
+if (typeof window !== 'undefined' && !window._necTypeDropdownOutsideBound) {
+  window._necTypeDropdownOutsideBound = true;
+  window.addEventListener('mousedown', e => {
+    const menu = document.getElementById('qbBoardCircuitTypeMenu');
+    if (!menu || !menu.classList.contains('open')) return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('.nec-type-dropdown')) return;
+    closeNecTypeDropdownMenu();
+  });
+}
 
 function normalizeNecCircuitTypeId(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -2692,7 +2829,8 @@ function inferNecCircuitTypeFromDescription(descText, wattsText = '') {
   if (/\b(LAVANDER|PILAS|LAVADORA)\b/.test(s)) return 4;
   if (/\b(BANO|BANOS|SANITAR)\b/.test(s)) return 5;
   if (/\b(LUZ|LUCES|ILUMIN|ALUMBR|LAMPARA|LUMINAR)\b/.test(s)) return 1;
-  if (/\b(AIRE|A\/C|MINI\s*SPLIT|MINISPLIT|CLIMAT|CALEFACC|HVAC)\b/.test(s) || /(^|\s)AC(\s|$)/.test(s)) return 9;
+  if (/\b(CALEFACC|CALEFACTOR|HEATER|RADIADOR)/.test(s)) return 11;
+  if (/\b(AIRE|A\/C|MINI\s*SPLIT|MINISPLIT|CLIMAT|HVAC)/.test(s) || /(^|\s)AC(\s|$)/.test(s)) return 9;
   if (/\b(CALENTADOR|TERMODUCHA|DUCHA|BOMBA|HIDRONEUM|PORTON|LAVAVAJILL|TRITURADOR|EXTRACTOR|TANQUE|FIJO|MICROONDAS|REFRIG|CONGELADOR)\b/.test(s)) return 7;
   if (/\b(CARGADOR|VEHICULO|EV|SUBTABLERO|ALIMENTADOR|PANEL|TABLERO)\b/.test(s)) return 10;
   if (/\b(TOMA|RECEPT|OUTLET)\b/.test(s)) return 2;
@@ -2746,6 +2884,80 @@ function lockBoardRowNecTypeForCell(cellEntity) {
   ensureBoardTableRowNecTypes(info);
 }
 
+function applyDefaultFieldsForNecCircuitTypeToRow(row, typeId, info = null) {
+  if (!row || !Array.isArray(row.cells) || row.cells.length < 11) return false;
+  const meta = getNecCircuitTypeMeta(typeId);
+  const d = meta && meta.defaults;
+  if (!d) return false;
+
+  const cols = row.cells;
+  const nCols = cols.length;
+  const setTxt = (idx, val) => {
+    if (cols[idx]) cols[idx].text = val !== undefined && val !== null ? String(val) : '';
+  };
+
+  // Mantener intacto el número de CIRCUITO (cols[0]) y actualizar los demás campos con los predeterminados del tipo NEC
+  setTxt(1, d.desc);
+  setTxt(2, d.watts);
+  setTxt(3, d.volts);
+
+  if (nCols >= 14) {
+    setTxt(4, d.fn);
+    setTxt(5, d.t);
+    setTxt(6, d.insul);
+    setTxt(7, d.prot);
+    setTxt(8, d.poles);
+    setTxt(9, d.amps);
+    setTxt(10, d.conduit);
+  } else if (nCols === 13) {
+    setTxt(4, d.fn);
+    setTxt(5, d.t);
+    setTxt(6, d.insul);
+    setTxt(7, d.prot);
+    setTxt(8, d.poles && d.amps ? `${d.poles}x${d.amps}A` : '');
+    setTxt(9, d.conduit);
+  } else {
+    const calTxt = d.fn
+      ? `2 # ${d.fn}${d.t ? ` (1 # ${d.t} TIERRA)` : ''}${d.insul ? ` - ${d.insul}` : ''}`
+      : '';
+    setTxt(4, calTxt);
+    setTxt(5, d.prot);
+    setTxt(6, d.poles && d.amps ? `${d.poles}x${d.amps}A` : '');
+    setTxt(7, d.conduit);
+  }
+
+  // Calcular corriente individual en FASE (A) (A y/o B) según el número de circuito y FP del tablero, y limpiar caída anterior
+  const phaseACol = nCols - 3;
+  const phaseBCol = nCols - 2;
+  const dvCol = nCols - 1;
+  setTxt(dvCol, '');
+
+  const wVal = parseNumericBoardCellValue(d.watts);
+  const vVal = parseNumericBoardCellValue(d.volts);
+  const polesVal = parseNumericBoardCellValue(d.poles);
+  if (meta.id === 0 || !String(d.watts || '').trim() || !Number.isFinite(wVal) || wVal < 0 || !Number.isFinite(vVal) || vVal <= 0) {
+    setTxt(phaseACol, '');
+    setTxt(phaseBCol, '');
+  } else {
+    let pf = 0.95;
+    if (info && info.groupId) {
+      const summaryCells = findVistaBoardSummaryCells(info.groupId, state.entities);
+      if (summaryCells && summaryCells.powerFactor && summaryCells.powerFactor.cell) {
+        const parsedPf = parseNumericBoardCellValue(summaryCells.powerFactor.cell.text);
+        if (Number.isFinite(parsedPf) && parsedPf > 0 && parsedPf <= 1) pf = parsedPf;
+      }
+    }
+    const phaseInfo = typeof inferBoardCircuitPhasesFromNumber === 'function'
+      ? inferBoardCircuitPhasesFromNumber(cols[0] && cols[0].text, vVal, polesVal, false, false)
+      : { hasA: true, hasB: vVal >= 200 || polesVal >= 2 };
+    const amps = wVal > 0 ? (wVal / (vVal * pf)) : 0;
+    const ampsStr = (Math.round(amps * 100 + 1e-9) / 100).toFixed(2);
+    setTxt(phaseACol, phaseInfo.hasA ? ampsStr : '');
+    setTxt(phaseBCol, phaseInfo.hasB ? ampsStr : '');
+  }
+  return true;
+}
+
 function setSelectedBoardRowNecCircuitType(typeId, groupId = null) {
   if (state.workspaceMode !== 'vista') return false;
   const validId = normalizeNecCircuitTypeId(typeId);
@@ -2761,13 +2973,12 @@ function setSelectedBoardRowNecCircuitType(typeId, groupId = null) {
   }
   const prevId = getBoardRowExplicitNecCircuitType(selRow);
   applyNecCircuitTypeToBoardRow(selRow, validId);
+  applyDefaultFieldsForNecCircuitTypeToRow(selRow, validId, info);
   state.lastActiveTableGroupId = info.groupId;
-  if (prevId !== validId) {
-    pushHistory();
-  }
+  pushHistory();
   updateVistaTableQuickBarUI();
   const meta = getNecCircuitTypeMeta(validId);
-  showToast(`Fila #${selRow.index + 1} → ${meta.label} (${meta.necRef})`, 'bolt');
+  showToast(`Fila #${selRow.index + 1} → ${meta.label} (${meta.necRef}) · valores predeterminados aplicados`, 'bolt');
   return true;
 }
 
@@ -2908,13 +3119,10 @@ function calculateBoardTableDemandLoad(groupId = null, opts = null) {
       fixedLoads.push(wVal);
     } else if (meta.group === 'dryer') {
       dryerLoads.push(wVal);
-    } else if (meta.group === 'hvac') {
-      const descNorm = normalizeNecMatchText((row.cells[1] && row.cells[1].text) || '');
-      if (/\b(CALEFACC|HEATER|CALEFACTOR)\b/.test(descNorm)) {
-        hvacHeatingWatts += wVal;
-      } else {
-        hvacCoolingWatts += wVal;
-      }
+    } else if (meta.group === 'hvac_cooling') {
+      hvacCoolingWatts += wVal;
+    } else if (meta.group === 'hvac_heating') {
+      hvacHeatingWatts += wVal;
     } else if (meta.group === 'direct100') {
       direct100Watts += wVal;
     }
@@ -2958,7 +3166,10 @@ function calculateBoardTableDemandLoad(groupId = null, opts = null) {
     if (rangeDemand > 0) parts.push(`Cocina ${Math.round(rangeDemand)}W`);
     if (fixedDemand > 0) parts.push(`Fijos(${fixedLoads.length}, ${Math.round(fixedFactor * 100)}%) ${Math.round(fixedDemand)}W`);
     if (dryerDemand > 0) parts.push(`Secadora ${Math.round(dryerDemand)}W`);
-    if (hvacDemand > 0) parts.push(`Clima ${Math.round(hvacDemand)}W`);
+    if (hvacDemand > 0) {
+      const hvacLbl = hvacHeatingWatts > hvacCoolingWatts ? 'Calef.' : 'A/C';
+      parts.push(`${hvacLbl} ${Math.round(hvacDemand)}W`);
+    }
     if (direct100Demand > 0) parts.push(`Esp.100% ${Math.round(direct100Demand)}W`);
     const breakdown = parts.length > 0 ? ` (${parts.join(' + ')})` : '';
     showToast(`Carga Demandada NEC: ${demandKwStr} kW${breakdown}`, 'calculate');
@@ -4308,6 +4519,7 @@ function bindQuickBarSizeEvents(groupId) {
 }
 
 function updateVistaTableQuickBarUI() {
+  hideNecTypeHoverTooltip();
   const bar = document.getElementById('vistaTableQuickBar');
   if (!bar) return;
   if (!bar._stopPropBound) {
@@ -4794,15 +5006,25 @@ function updateVistaTableQuickBarUI() {
   const curSizeVal = getPlacedVistaTableDisplaySize(activeInfo.scale || 1.0);
 
   if (activeInfo.kind === 'board') {
+    hideNecTypeHoverTooltip();
     ensureBoardTableRowNecTypes(activeInfo);
     const curNecTypeId = selRow ? getBoardRowExplicitNecCircuitType(selRow) : null;
+    const curNecMeta = selRow ? getNecCircuitTypeMeta(curNecTypeId) : null;
     const necTypeOptionsHtml = NEC_CIRCUIT_TYPES.map(t =>
-      `<option value="${t.id}"${curNecTypeId === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`
+      `<button type="button" class="nec-type-option${curNecTypeId === t.id ? ' active' : ''}" data-nec-id="${t.id}">` +
+      `<span>${escapeHtml(t.label)}</span>` +
+      `</button>`
     ).join('');
     const necTypeControlsHtml = selRow
       ? `<span style="width:1px; height:18px; background:var(--border-input); margin:0 2px;"></span>` +
         `<span style="color:var(--text-muted); font-size:11px; font-weight:600;">Tipo NEC:</span>` +
-        `<select id="qbBoardCircuitType" title="Tipo de circuito interno según NEC Art. 220 (se mantiene aunque cambies la descripción)" style="background:var(--bg-input);color:var(--text-strong);border:1px solid var(--border-input);border-radius:5px;padding:3px 6px;font-size:11px;max-width:195px;">${necTypeOptionsHtml}</select>`
+        `<div class="nec-type-dropdown" id="qbBoardCircuitType">` +
+          `<button type="button" class="nec-type-trigger" id="qbBoardCircuitTypeBtn">` +
+            `<span class="nec-type-trigger-label">${escapeHtml(curNecMeta ? curNecMeta.label : 'Seleccionar...')}</span>` +
+            `${msIcon('expand_more', 'ms-sm')}` +
+          `</button>` +
+          `<div class="nec-type-menu" id="qbBoardCircuitTypeMenu">${necTypeOptionsHtml}</div>` +
+        `</div>`
       : '';
 
     bar.innerHTML = `
@@ -4822,7 +5044,8 @@ function updateVistaTableQuickBarUI() {
     bar.style.display = 'flex';
     const btnAdd = document.getElementById('qbAddCircuit');
     const btnRem = document.getElementById('qbRemoveCircuit');
-    const selNecType = document.getElementById('qbBoardCircuitType');
+    const necBtn = document.getElementById('qbBoardCircuitTypeBtn');
+    const necMenu = document.getElementById('qbBoardCircuitTypeMenu');
     const btnCalcAll = document.getElementById('qbCalcBoardAll');
     const btnCalcTotal = document.getElementById('qbCalcBoardTotalLoad');
     const btnCalcDemandLoad = document.getElementById('qbCalcBoardDemandLoad');
@@ -4830,9 +5053,37 @@ function updateVistaTableQuickBarUI() {
     const btnCalcPhase = document.getElementById('qbCalcBoardPhaseCurrents');
     if (btnAdd) btnAdd.onclick = addCircuitRowToVistaBoardTable;
     if (btnRem) btnRem.onclick = removeCircuitRowFromVistaBoardTable;
-    if (selNecType) {
-      selNecType.onkeydown = ev => ev.stopPropagation();
-      selNecType.onchange = () => setSelectedBoardRowNecCircuitType(selNecType.value, activeInfo.groupId);
+    if (necBtn && necMenu) {
+      necBtn.onclick = ev => {
+        ev.stopPropagation();
+        hideNecTypeHoverTooltip();
+        const willOpen = !necMenu.classList.contains('open');
+        necMenu.classList.toggle('open', willOpen);
+        necBtn.classList.toggle('open', willOpen);
+      };
+      necBtn.onmouseenter = () => {
+        if (!necMenu.classList.contains('open') && curNecTypeId !== null) {
+          scheduleNecTypeHoverTooltip(necBtn, curNecTypeId, 1000);
+        }
+      };
+      necBtn.onmouseleave = hideNecTypeHoverTooltip;
+      necBtn.onmousedown = hideNecTypeHoverTooltip;
+      necMenu.onmouseleave = hideNecTypeHoverTooltip;
+      necMenu.onscroll = hideNecTypeHoverTooltip;
+      necMenu.querySelectorAll('.nec-type-option').forEach(optEl => {
+        const optId = parseInt(optEl.dataset.necId, 10);
+        optEl.onmouseenter = () => scheduleNecTypeHoverTooltip(optEl, optId, 1000);
+        optEl.onmouseleave = hideNecTypeHoverTooltip;
+        optEl.onmousedown = ev => {
+          ev.stopPropagation();
+          hideNecTypeHoverTooltip();
+        };
+        optEl.onclick = ev => {
+          ev.stopPropagation();
+          closeNecTypeDropdownMenu();
+          setSelectedBoardRowNecCircuitType(optId, activeInfo.groupId);
+        };
+      });
     }
     if (btnCalcAll) btnCalcAll.onclick = () => calculateBoardTableAll(activeInfo.groupId);
     if (btnCalcTotal) btnCalcTotal.onclick = () => calculateBoardTableTotalLoad(activeInfo.groupId);
