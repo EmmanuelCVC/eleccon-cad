@@ -1,0 +1,17 @@
+Entendido y totalmente de acuerdo con ese enfoque — pulir primero al 100 % el flujo completo de un solo tablero (TA) mantiene la interfaz limpia y evita meter complejidad antes de tiempo.
+
+Mi opinión técnica (pensando a futuro para TB, TC, etc.)
+
+La buena noticia es que la base que ya fuimos construyendo te va a hacer esa expansión muy limpia y sin romper proyectos .ple anteriores:
+
+Lo que ya quedó preparado de forma natural:
+
+Referencias y caída de tensión (ΔV%): parseCircuitBoardRefLabel y findVistaBoardCircuitRowData ya separan el código de tablero (TA, TB, TC) y buscan la tabla TABLERO DE DISTRIBUCIÓN (XX) correspondiente en Vista.
+Tabla Resumen del Proyecto: ya soporta múltiples columnas de tablero (TA, TB… + columna Total) y Cálculos: Todo ya vincula cada columna con su propia tabla de tablero.
+Persistencia en .ple (metadata.cableCalc): como los TA propios y los tramos guardados (circuitWiringConfigs) están indexados por circuito (ref:<id>), funcionan igual sin importar cuántos tableros haya.
+
+Lo único que habrá que generalizar cuando decidas dar el paso:
+
+En el Calculador de Cable, pasar boardLocation (hoy único para Tablero A (General)) a un mapa por tablero (generalBoards: { TA: ..., TB: ..., TC: ... }), manteniendo compatibilidad con boardLocation para los .ple ya guardados, y agrupar la pestaña Todos los Circuitos por tablero detectado en el plano.
+En Vista, al insertar una nueva Tabla Tablero, ofrecer un selector rápido o incremento automático (TA → TB → TC) para no tener que editar el título a mano.
+En Referencia a TA, eventualmente un selector rápido del tablero activo (TA, TB…) en lugar de cambiar la letra manualmente en el panel izquierdo.

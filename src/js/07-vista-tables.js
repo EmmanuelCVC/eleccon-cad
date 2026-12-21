@@ -27,9 +27,16 @@ function setTool(toolName) {
   state.moveBasePoint = null;
   state.scaleBasePoint = null;
   state.cotaHoverTarget = null;
+  state.trimPreview = null;
+  state.trimDragging = false;
+  state.trimDragChanged = false;
   state.gripMoveBase = null;
   state.directBodyDrag = null;
   hideDynamicInput();
+  if (toolName === 'trim') {
+    state.selectedIds.clear();
+    if (typeof updateVistaTableQuickBarUI === 'function') updateVistaTableQuickBarUI();
+  }
 
   const dynLbl = document.getElementById('dynamicDistLabel');
   if (dynLbl) dynLbl.textContent = toolName === 'scale' ? 'Escala (×):' : 'Dist (m):';
@@ -88,11 +95,7 @@ function setTool(toolName) {
           ? traceConnectedWiringComponent({ wiringId: ent.id })
           : traceConnectedWiringComponent({ entityId: ent.id });
         if (comp.wiringIds.size > 0 || comp.boardRefIds.size > 0) {
-          cableCalcState.wiringIds = comp.wiringIds;
-          cableCalcState.boardRefIds = comp.boardRefIds;
-          cableCalcState.nodeEntityIds = comp.nodeEntityIds;
-          cableCalcState.circuitLabels = comp.circuitLabels;
-          if (cableCalcState.boardLocation) refreshBoardRouteForActiveComponent();
+          selectCableCalcComponent(comp);
           break;
         }
       }
@@ -115,7 +118,7 @@ let _toolTooltipShowTimer = null;
 function getToolInstructionHtml(toolKey) {
   if (!toolKey) return '';
   const wLines = state.wiringTickCount === 3 ? 3 : 2;
-  const wCornerLbl = getActiveWiringCornerOrder() === 'hv' ? 'H→V' : 'V→H';
+  const wCornerLbl = getWiringCornerOrderLabel(getActiveWiringCornerOrder(), true);
   const wbLines = state.wiringBoardTickCount === 3 ? 3 : 2;
   const map = {
     select: state.workspaceMode === 'vista'
@@ -141,6 +144,7 @@ function getToolInstructionHtml(toolKey) {
     move: `${msIcon('open_with', 'ms-sm')} <b>Mover:</b> Haz clic en el punto base de referencia y luego clic en el punto destino. Mantén <b>Ctrl</b> para mover ortogonalmente en línea.`,
     copy: `${msIcon('content_copy', 'ms-sm')} <b>Copiar:</b> Haz clic en el punto base y luego clic en cada punto donde quieras pegar una copia. Mantén <b>Ctrl</b> para mover y pegar ortogonalmente en línea.`,
     scale: `${msIcon('open_in_full', 'ms-sm')} <b>Escalar:</b> Haz clic en un punto base del objeto seleccionado y mueve el puntero para escalar en vivo (o escribe el factor + <b>Enter</b>).`,
+    trim: `${msIcon('content_cut', 'ms-sm')} <b>Recortar (estilo AutoCAD):</b> Pasa el puntero sobre cualquier segmento de línea, círculo, arco o elipse y haz clic (o arrastra) para cortar únicamente el tramo entre intersecciones.`,
     measure: `${msIcon('straighten', 'ms-sm')} <b>Medir:</b> Haz clic en dos puntos para ver su distancia y ángulo.`,
     cota: `${msIcon('width', 'ms-sm')} <b>Cota:</b> <b>1)</b> Clic en el 1er objeto → <b>2)</b> Clic en el 2do objeto (agrega <b>+</b> en sus centros) → <b>3)</b> Mueve el puntero para elegir la distancia de la cota y haz clic. <b>Doble clic en la cota</b> cambia su tamaño (1 = estándar).`,
     pan: `${msIcon('pan_tool', 'ms-sm')} <b>Mover Vista:</b> Arrastra con el ratón para desplazarte por el plano (o mantén <b>Espacio</b> / botón central del ratón).`,
@@ -230,10 +234,10 @@ function updateHudInstruction() {
   }
 }
 
-function measureWorldTextWidth(text, fontKey, heightUnits, bold = undefined) {
+function measureWorldTextWidth(text, fontKey, heightUnits, bold = undefined, italic = undefined) {
   if (!text) return 0;
   ctx.save();
-  ctx.font = getCanvasCssFont(fontKey || 'Arial', 100, bold);
+  ctx.font = getCanvasCssFont(fontKey || 'Arial', 100, bold, italic);
   const wPx = ctx.measureText(String(text)).width;
   ctx.restore();
   return (wPx / 100) * heightUnits;
@@ -934,16 +938,16 @@ const VISTA_SUMMARY_ROW_SPECS = [
   { key: 'header', h: 8.5, fullSpan: false, isHeader: true, defaultLeft: '' },
   { key: 'kva_totales', h: 4.9, fullSpan: false, isSummable: true, defaultLeft: 'kVA totales' },
   { key: 'kva_demandados', h: 4.9, fullSpan: false, isSummable: true, defaultLeft: 'kVA demandados' },
-  { key: 'factor_demanda', h: 4.9, fullSpan: false, defaultLeft: 'Factor de demanda' },
-  { key: 'factor_potencia', h: 4.9, fullSpan: false, defaultLeft: 'Factor de potencia' },
+  { key: 'factor_demanda', h: 4.9, fullSpan: false, defaultLeft: 'Factor de demanda (%)' },
+  { key: 'factor_potencia', h: 4.9, fullSpan: false, defaultLeft: 'Factor de potencia (PU)' },
   { key: 'section_acometida', h: 5.2, fullSpan: true, isSection: true, defaultText: 'Acometida' },
   { key: 'fases', h: 8.5, fullSpan: false, defaultLeft: 'Calibre de conductor(es) de Fases' },
   { key: 'neutro', h: 8.5, fullSpan: false, defaultLeft: 'Calibre de conductor(es) de Neutro' },
   { key: 'tierra', h: 8.5, fullSpan: false, defaultLeft: 'Calibre de conductor(es) de Tierra' },
   { key: 'longitud', h: 4.9, fullSpan: false, defaultLeft: 'Longitud (m)' },
-  { key: 'voltaje_nominal', h: 4.9, fullSpan: false, defaultLeft: 'Voltaje Nominal' },
-  { key: 'voltaje_calculado', h: 4.9, fullSpan: false, defaultLeft: 'Voltaje calculado' },
-  { key: 'caida_voltios', h: 4.9, fullSpan: false, defaultLeft: 'Caída de voltaje (Voltios)' },
+  { key: 'voltaje_nominal', h: 4.9, fullSpan: false, defaultLeft: 'Voltaje Nominal (V)' },
+  { key: 'voltaje_calculado', h: 4.9, fullSpan: false, defaultLeft: 'Voltaje calculado (V)' },
+  { key: 'caida_voltios', h: 4.9, fullSpan: false, defaultLeft: 'Caída de voltaje (V)' },
   { key: 'caida_pct', h: 4.9, fullSpan: false, defaultLeft: 'Caida de voltaje (%)' }
 ];
 
@@ -996,20 +1000,20 @@ function getDefaultSummaryBoardData(boardIdx = 0, customCode = null) {
     };
   } */
   return {
-    header: `Tablero : ${code}`,
+    header: `Tablero : ${code} (Medidor Nuevo)`,
     values: {
-      kva_totales: '0.00 kVA',
-      kva_demandados: '0.00 kVA',
-      factor_demanda: '100.00 %',
-      factor_potencia: '0.95',
-      fases: 'No. 4 AWG Cu,\nTHHN/THWN-2',
-      neutro: 'No. 4 AWG Cu,\nTHHN/THWN-2',
-      tierra: 'No. 8 AWG Cu,\nTHHN/THWN-2',
-      longitud: '5 m',
-      voltaje_nominal: '240 V',
-      voltaje_calculado: '240.00 V',
-      caida_voltios: '0.00 V',
-      caida_pct: '0.00 %'
+      kva_totales: '-',
+      kva_demandados: '-',
+      factor_demanda: '-',
+      factor_potencia: '-',
+      fases: 'No. 4 AWG Cu, THHN/THWN-2',
+      neutro: 'No. 4 AWG Cu, THHN/THWN-2',
+      tierra: 'No. 8 AWG Cu, THHN/THWN-2',
+      longitud: '15',
+      voltaje_nominal: '240',
+      voltaje_calculado: '-',
+      caida_voltios: '-',
+      caida_pct: '-'
     }
   };
 }
@@ -1043,16 +1047,19 @@ function computeSummaryTotalCellText(rowKey, boardsList) {
   if (rowKey !== 'kva_totales' && rowKey !== 'kva_demandados') return '-';
   let sum = 0;
   let hasNum = false;
+  let hasKvaSuffix = false;
   for (const b of (boardsList || [])) {
-    const val = parseSummaryKvaNumber(b && b.values ? b.values[rowKey] : '');
+    const raw = b && b.values ? String(b.values[rowKey] || '') : '';
+    if (/\bkVA\b/i.test(raw)) hasKvaSuffix = true;
+    const val = parseSummaryKvaNumber(raw);
     if (val !== null) {
       sum += val;
       hasNum = true;
     }
   }
   if (!hasNum) return '-';
-  const rounded = Number(sum.toFixed(2));
-  return `${rounded} kVA`;
+  const formatted = sum.toFixed(2);
+  return hasKvaSuffix ? `${formatted} kVA` : formatted;
 }
 
 function buildVistaSummaryTableEntities(originX, originY, scale = 1.0, assignGroupId = null, customSummaryData = null) {
@@ -1346,7 +1353,7 @@ function extractVistaSummaryTableData(groupId, entitiesList = state.entities) {
     if (/Longitud/i.test(txtJoined)) return 'longitud';
     if (/Voltaje Nominal/i.test(txtJoined)) return 'voltaje_nominal';
     if (/Voltaje calculado/i.test(txtJoined)) return 'voltaje_calculado';
-    if (/Voltios/i.test(txtJoined)) return 'caida_voltios';
+    if (/Voltios|Ca[ií]da de voltaje\s*\(\s*V\s*\)/i.test(txtJoined)) return 'caida_voltios';
     if (/Ca[ií]da de voltaje.*%/i.test(txtJoined)) return 'caida_pct';
     if (bandIdx === 1) return 'header';
     return VISTA_SUMMARY_ROW_SPECS[bandIdx] ? VISTA_SUMMARY_ROW_SPECS[bandIdx].key : null;
@@ -1514,6 +1521,259 @@ function removeTableroFromVistaSummaryTable() {
   return true;
 }
 
+function extractBoardCodeFromSummaryHeader(headerText) {
+  const raw = String(headerText || '').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  const mColon = raw.match(/Tablero\s*:\s*([A-Z0-9_-]+)/i);
+  if (mColon) return mColon[1].toUpperCase();
+  const mCode = raw.match(/\b(T[A-Z]\d*|T\d+)\b/i);
+  if (mCode) return mCode[1].toUpperCase();
+  return '';
+}
+
+function findVistaBoardTableDataByCode(boardCode, entitiesList = state.entities) {
+  const targetCode = String(boardCode || '').trim().toUpperCase();
+  if (!targetCode || !Array.isArray(entitiesList)) return null;
+
+  const groupIds = new Set();
+  for (const ent of entitiesList) {
+    if (ent && ent.groupId) groupIds.add(ent.groupId);
+  }
+
+  for (const gid of groupIds) {
+    const info = analyzeVistaTableGroup(gid, entitiesList);
+    if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows) || info.dataRows.length === 0) continue;
+
+    const groupCells = entitiesList.filter(e => e.groupId === gid && e.type === 'text' && e.cellBox);
+    const titleCell = groupCells.find(c => /TABLERO DE DISTRIBUCI/i.test(c.text || ''))
+      || groupCells.slice().sort((a, b) => b.cellBox.y - a.cellBox.y)[0];
+    const titleTxt = titleCell ? String(titleCell.text || '').replace(/\r?\n/g, ' ').trim() : '';
+    const parenMatch = titleTxt.match(/\(\s*([^)]+?)\s*\)/);
+    const fallbackMatch = titleTxt.match(/TABLERO(?:\s+DE\s+DISTRIBUCI[ÓO]N)?\s*[:\-]?\s*([A-Z0-9_-]+)/i);
+    const foundCode = (parenMatch ? parenMatch[1] : (fallbackMatch ? fallbackMatch[1] : 'TA')).trim().toUpperCase();
+    if (foundCode !== targetCode) continue;
+
+    const summaryCells = findVistaBoardSummaryCells(gid, entitiesList);
+    const readCellNum = ref => {
+      if (!ref || !ref.cell) return { val: NaN, text: '' };
+      const raw = String(ref.cell.text || '').trim();
+      const val = parseNumericBoardCellValue(raw);
+      return { val, text: raw };
+    };
+
+    const pfRead = readCellNum(summaryCells && summaryCells.powerFactor);
+    const dfRead = readCellNum(summaryCells && summaryCells.demandFactor);
+    const demRead = readCellNum(summaryCells && summaryCells.demandLoad);
+    const totRead = readCellNum(summaryCells && summaryCells.totalLoad);
+
+    let totalLoadKw = totRead.val;
+    if (!Number.isFinite(totalLoadKw) || totalLoadKw <= 0) {
+      let sumW = 0;
+      for (const row of info.dataRows) {
+        const loadCell = row.cells && row.cells[2];
+        if (!loadCell) continue;
+        const wVal = parseNumericBoardCellValue(loadCell.text);
+        if (Number.isFinite(wVal) && wVal > 0) sumW += wVal;
+      }
+      if (sumW > 0) totalLoadKw = sumW / 1000;
+    }
+
+    let demandFactor = dfRead.val;
+    let demandFactorText = Number.isFinite(dfRead.val) ? dfRead.val.toFixed(2) : '';
+    if (!Number.isFinite(demandFactor) && Number.isFinite(demRead.val) && Number.isFinite(totalLoadKw) && totalLoadKw > 0) {
+      demandFactor = (demRead.val / totalLoadKw) * 100;
+      demandFactorText = demandFactor.toFixed(2);
+    }
+
+    const powerFactor = (Number.isFinite(pfRead.val) && pfRead.val > 0 && pfRead.val <= 1) ? pfRead.val : NaN;
+    let powerFactorText = '';
+    if (Number.isFinite(powerFactor)) {
+      const mPf = pfRead.text.replace(/,/g, '.').match(/\d+(?:\.\d+)?/);
+      powerFactorText = mPf ? mPf[0] : powerFactor.toFixed(2);
+    }
+
+    const charsCell = groupCells.find(c => /CARACTER[ÍI]STICAS/i.test(c.text || ''));
+    const charsText = charsCell ? String(charsCell.text || '') : '';
+    const isThreePhase = /TRIF[ÁA]SIC|3\s*FASES|3\s*[ØΦ]/i.test(charsText);
+
+    return {
+      groupId: gid,
+      code: foundCode,
+      powerFactor,
+      powerFactorText,
+      demandFactor,
+      demandFactorText,
+      demandLoadKw: demRead.val,
+      totalLoadKw,
+      isThreePhase
+    };
+  }
+
+  return null;
+}
+
+function parseSummaryAcometidaConductor(fasesText) {
+  const raw = String(fasesText || '').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  // Prioridad 1: patrón explícito "No. <N> [AWG|kcmil|MCM] [Cu|Al]"
+  const explicitMatch = raw.match(/(?:N(?:[o°]\.?|\.)|#)\s*([0-9]+(?:\/0)?)\s*(?:AWG|KCMIL|MCM)?\s*(?:(CU|COBRE|COPPER|AL|ALUMINIO|ALUMINUM)\b)?/i);
+  let awg = explicitMatch ? explicitMatch[1].toUpperCase() : '';
+  if (!awg) {
+    awg = typeof parseAwgGaugeFromBoardCell === 'function'
+      ? parseAwgGaugeFromBoardCell(raw)
+      : ((raw.match(/\b([0-9]+(?:\/0)?)\s*(?:AWG|KCMIL|MCM)\b/i) || raw.match(/\b([0-9]+(?:\/0)?)\b/))?.[1] || '');
+  }
+  let material = 'cu';
+  const explicitMat = explicitMatch && explicitMatch[2] ? explicitMatch[2].toUpperCase() : '';
+  if (explicitMat) {
+    material = explicitMat.startsWith('AL') ? 'al' : 'cu';
+  } else if (/\b(?:AL|ALUMINIO|ALUMINUM)\b/i.test(raw)) {
+    material = 'al';
+  } else if (/\b(?:CU|COBRE|COPPER)\b/i.test(raw)) {
+    material = 'cu';
+  }
+  const conduit = /EMT|IMC|RMC|ACERO|STEEL|RIGID/i.test(raw) ? 'steel' : 'pvc';
+  const parMatch = raw.match(/(\d+)\s*(?:por\s*fase|\/\s*fase|en\s*paralelo)/i);
+  const parallelPerPhase = parMatch ? Math.max(1, parseInt(parMatch[1], 10) || 1) : 1;
+  return { awg, material, conduit, parallelPerPhase };
+}
+
+async function calculateVistaSummaryTableAll(groupId = null) {
+  if (state.workspaceMode !== 'vista') {
+    showToast('Cambia a la pestaña Vista para calcular en la Tabla Resumen', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('summary');
+  if (!info || info.kind !== 'summary') {
+    showToast('Primero selecciona una Tabla Resumen del Proyecto en Vista', 'warning');
+    return null;
+  }
+
+  const data = extractVistaSummaryTableData(info.groupId, state.entities);
+  if (!data || !Array.isArray(data.boards) || data.boards.length === 0) {
+    showToast('No se pudieron leer los tableros de la Tabla Resumen', 'warning');
+    return null;
+  }
+
+  if (typeof loadAwgResistanceTable === 'function') {
+    try {
+      await loadAwgResistanceTable(false);
+    } catch (err) {
+      console.warn('No se pudo cargar la tabla de resistencias AWG:', err);
+    }
+  }
+
+  const updatedBoards = [];
+  const missingBoards = [];
+  const warnings = [];
+  const results = [];
+
+  for (let bi = 0; bi < data.boards.length; bi++) {
+    const b = data.boards[bi];
+    if (!b.values) b.values = {};
+    const code = extractBoardCodeFromSummaryHeader(b.header) || `T${String.fromCharCode(65 + bi)}`;
+    const boardData = findVistaBoardTableDataByCode(code, state.entities);
+
+    let exactKvaDem = null;
+    let boardUpdated = false;
+
+    if (boardData) {
+      const pf = boardData.powerFactor;
+      if (Number.isFinite(pf) && pf > 0) {
+        b.values.factor_potencia = boardData.powerFactorText || pf.toFixed(2);
+        boardUpdated = true;
+      } else {
+        warnings.push(`${code}: Factor de potencia inválido en Tabla ${code}`);
+      }
+
+      if (Number.isFinite(boardData.demandFactor)) {
+        b.values.factor_demanda = boardData.demandFactorText || boardData.demandFactor.toFixed(2);
+        boardUpdated = true;
+      }
+
+      if (Number.isFinite(boardData.totalLoadKw) && boardData.totalLoadKw >= 0 && Number.isFinite(pf) && pf > 0) {
+        const kvaTot = boardData.totalLoadKw / pf;
+        b.values.kva_totales = kvaTot.toFixed(2);
+        boardUpdated = true;
+      }
+
+      if (Number.isFinite(boardData.demandLoadKw) && boardData.demandLoadKw >= 0 && Number.isFinite(pf) && pf > 0) {
+        exactKvaDem = boardData.demandLoadKw / pf;
+        b.values.kva_demandados = exactKvaDem.toFixed(2);
+        boardUpdated = true;
+      }
+    } else {
+      missingBoards.push(code);
+    }
+
+    // Cálculo de caída de voltaje de la Acometida usando datos de la Tabla Resumen y/o Tabla del Tablero
+    const sDemKva = (exactKvaDem !== null && Number.isFinite(exactKvaDem))
+      ? exactKvaDem
+      : parseSummaryKvaNumber(b.values.kva_demandados);
+    const lengthM = parseSummaryKvaNumber(b.values.longitud);
+    const vNom = parseSummaryKvaNumber(b.values.voltaje_nominal);
+    const cond = parseSummaryAcometidaConductor(b.values.fases);
+    const rInfo = (typeof lookupNecTable9ResistanceOhmKm === 'function' && cond.awg)
+      ? lookupNecTable9ResistanceOhmKm(cond.awg, { material: cond.material, conduit: cond.conduit })
+      : null;
+
+    let acometidaUpdated = false;
+    let deltaVPct = null;
+    let vDropV = null;
+    let vCalc = null;
+
+    if (Number.isFinite(sDemKva) && sDemKva > 0 && Number.isFinite(lengthM) && lengthM > 0 && Number.isFinite(vNom) && vNom > 0 && rInfo && rInfo.rOhmKm > 0) {
+      const rEff = rInfo.rOhmKm / cond.parallelPerPhase;
+      const kPhase = (boardData && boardData.isThreePhase) ? 100 : 200;
+      deltaVPct = (kPhase * lengthM * sDemKva * rEff) / (vNom * vNom);
+      vDropV = Number((vNom * (deltaVPct / 100)).toFixed(2));
+      vCalc = Number((vNom - vDropV).toFixed(2));
+
+      b.values.voltaje_calculado = vCalc.toFixed(2);
+      b.values.caida_voltios = vDropV.toFixed(2);
+      b.values.caida_pct = deltaVPct.toFixed(2);
+      acometidaUpdated = true;
+    } else if (boardData || Number.isFinite(sDemKva)) {
+      if (!rInfo) warnings.push(`${code}: Calibre de fases "${cond.awg || '?'}" sin resistencia en resistencias_awg.js`);
+      else if (!(Number.isFinite(lengthM) && lengthM > 0)) warnings.push(`${code}: Falta Longitud (m)`);
+      else if (!(Number.isFinite(vNom) && vNom > 0)) warnings.push(`${code}: Falta Voltaje Nominal (V)`);
+      else if (!(Number.isFinite(sDemKva) && sDemKva > 0)) warnings.push(`${code}: Falta kVA demandados`);
+    }
+
+    if (boardUpdated || acometidaUpdated) {
+      updatedBoards.push(code);
+    }
+    results.push({
+      code,
+      boardFound: Boolean(boardData),
+      kvaTotales: b.values.kva_totales,
+      kvaDemandados: b.values.kva_demandados,
+      factorDemanda: b.values.factor_demanda,
+      factorPotencia: b.values.factor_potencia,
+      voltajeCalculado: b.values.voltaje_calculado,
+      caidaVoltios: b.values.caida_voltios,
+      caidaPct: b.values.caida_pct,
+      rOhmKm: rInfo ? rInfo.rOhmKm : null
+    });
+  }
+
+  if (updatedBoards.length === 0) {
+    const detail = missingBoards.length > 0
+      ? `No se encontró la Tabla de Tablero en Vista para: ${missingBoards.join(', ')}`
+      : (warnings[0] || 'No hay datos suficientes para calcular');
+    showToast(detail, 'warning');
+    return { updatedBoards, missingBoards, warnings, results };
+  }
+
+  rebuildPlacedVistaSummaryTable(info.groupId, { overrideData: data, pushHistoryFlag: true });
+
+  let msg = `Tabla Resumen calculada (${updatedBoards.join(', ')})`;
+  if (missingBoards.length > 0) msg += ` · Sin tabla en Vista: ${missingBoards.join(', ')}`;
+  if (warnings.length > 0) msg += ` · ${warnings[0]}`;
+  showToast(msg, (missingBoards.length > 0 || warnings.length > 0) ? 'warning' : 'calculate');
+  return { updatedBoards, missingBoards, warnings, results };
+}
+
 // 2) TABLA TABLERO DE DISTRIBUCIÓN (TA) (en mm; cada casilla es una entrada de texto cellBox compacta)
 function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroupId = null) {
   const s = Math.max(MIN_VISTA_TABLE_SCALE, scale || 1.0);
@@ -1546,6 +1806,10 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     });
   };
 
+  // Separación de doble línea entre bloques principales de la tabla
+  const dblGap = roundCoord(Math.max(0.45, 0.7 * s));
+  const halfDbl = roundCoord(dblGap * 0.5);
+
   let curY = originY;
 
   // Fila 0: Título "TABLERO DE DISTRIBUCIÓN (TA)" (en negrita)
@@ -1557,10 +1821,13 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     x: originX, y: yAfterTitle, w: totalW, h: titleH,
     text: 'TABLERO DE DISTRIBUCIÓN (TA)', font, fontH: titleFontH, align: 'center', bold: true, layer, groupId: assignGroupId
   }));
-  curY = yAfterTitle;
+  // Doble línea horizontal entre Título y Cuerpo de Circuitos
+  const yHdrTop = roundCoord(yAfterTitle - dblGap);
+  addLine(originX, yHdrTop, originX + totalW, yHdrTop);
+  curY = yHdrTop;
 
   // Fila 1: Encabezados de columnas (en negrita; CALIBRE (AWG) - AISLAMIENTO -> F/N | T | AISLAMIENTO; POLOS - AMPERIOS (A) -> POLOS | AMPERIOS; FASE -> A | B)
-  const hdrH = roundCoord(12.0 * s);
+  const hdrH = roundCoord(12.2 * s);
   const yAfterHdr = roundCoord(curY - hdrH);
   const ySubMid = roundCoord(curY - hdrH * 0.52);
   addLine(originX, yAfterHdr, originX + totalW, yAfterHdr);
@@ -1577,13 +1844,13 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     { col: 2, text: 'CARGA (W)' },
     { col: 3, text: 'VOLTAJE\n(V)' },
     { col: 7, text: 'PROTECCIÓN' },
-    { col: 10, text: 'TIPO - TAMAÑO\nCANALIZACIÓN\n(mm)' },
+    { col: 10, text: 'TIPO - TAMAÑO\nCANALIZACIÓN\n(mm)', fontH: roundCoord(2.55 * s) },
     { col: 13, text: 'CAIDA\nVOLTAJE %' }
   ];
   for (const mh of mainHeaders) {
     out.push(makeTableCellEntity({
       x: colX[mh.col], y: yAfterHdr, w: colW[mh.col], h: hdrH,
-      text: mh.text, font, fontH: hdrFontH, align: 'center', padX: 1.0 * s, bold: true, layer, groupId: assignGroupId
+      text: mh.text, font, fontH: mh.fontH || hdrFontH, align: 'center', padX: 1.0 * s, bold: true, layer, groupId: assignGroupId
     }));
   }
   // Casilla superior "CALIBRE (AWG) - AISLAMIENTO"
@@ -1618,10 +1885,10 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     x: colX[9], y: yAfterHdr, w: colW[9], h: ySubMid - yAfterHdr,
     text: 'AMPERIOS', font, fontH: subHdrFontH, align: 'center', padX: 0.5 * s, bold: true, layer, groupId: assignGroupId
   }));
-  // Casilla superior "FASE"
+  // Casilla superior "FASE (A)"
   out.push(makeTableCellEntity({
     x: colX[11], y: ySubMid, w: colW[11] + colW[12], h: curY - ySubMid,
-    text: 'FASE', font, fontH: hdrFontH, align: 'center', padX: 0.8 * s, bold: true, layer, groupId: assignGroupId
+    text: 'FASE (A)', font, fontH: hdrFontH, align: 'center', padX: 0.8 * s, bold: true, layer, groupId: assignGroupId
   }));
   // Casillas inferiores "A" y "B"
   out.push(makeTableCellEntity({
@@ -1643,17 +1910,17 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
   }
   curY = yAfterHdr;
 
-  // Filas de circuitos (9 filas con F/N, T, AISLAMIENTO y POLOS, AMPERIOS en columnas separadas)
+  // Filas de circuitos (9 filas con F/N, T, AISLAMIENTO, POLOS, AMPERIOS, FASE (A) y tipo interno NEC Art. 220)
   const dataRows = [
-    { h: 8.0 * s, cells: ['1', 'LUCES GENERALES', '1500', '120', '12', '12', 'THHN', 'AFCI', '1', '20', 'PVC - 13', 'X', '', '2.21'] },
-    { h: 8.0 * s, cells: ['2', 'TOMAS GENERALES', '1500', '120', '12', '12', 'THHN', 'AFCI', '1', '20', 'PVC - 13', 'X', '', '1.99'] },
-    { h: 8.0 * s, cells: ['3', 'TOMAS COCINA', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '', 'X', '0.93'] },
-    { h: 8.0 * s, cells: ['4 - 6', 'COCINA', '8000', '240', '6', '8', 'THHN', 'GFCI', '2', '50', 'PVC - 25', 'X', 'X', '0.45'] },
-    { h: 8.0 * s, cells: ['5', 'TOMAS COCINA 2', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', 'X', '', '1.07'] },
-    { h: 8.0 * s, cells: ['7', 'LAVANDERIA', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '', 'X', '1.92'] },
-    { h: 8.0 * s, cells: ['8 - 10', 'CALENTADOR DE AGUA', '6000', '240', '6', '8', 'THHN', 'GFCI', '2', '50', 'PVC - 25', 'X', 'X', '0.37'] },
-    { h: 8.0 * s, cells: ['9', 'BAÑO', '0 (Nota 10)', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', 'X', '', '1.21'] },
-    { h: 5.8 * s, cells: ['11 - 12', 'RESERVA', '', '', '', '', '', '', '', '', '', '', '', ''] }
+    { h: 8.0 * s, necType: 1, cells: ['1', 'LUCES GENERALES', '1500', '120', '12', '12', 'THHN', 'AFCI', '1', '20', 'PVC - 13', '13.16', '', '2.21'] },
+    { h: 8.0 * s, necType: 2, cells: ['2', 'TOMAS GENERALES', '1500', '120', '12', '12', 'THHN', 'AFCI', '1', '20', 'PVC - 13', '13.16', '', '1.99'] },
+    { h: 8.0 * s, necType: 3, cells: ['3', 'TOMAS COCINA', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '', '13.16', '0.93'] },
+    { h: 8.0 * s, necType: 6, cells: ['4 - 6', 'COCINA', '8000', '240', '6', '8', 'THHN', 'GFCI', '2', '50', 'PVC - 25', '35.09', '35.09', '0.45'] },
+    { h: 8.0 * s, necType: 3, cells: ['5', 'TOMAS COCINA 2', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '13.16', '', '1.07'] },
+    { h: 8.0 * s, necType: 4, cells: ['7', 'LAVANDERIA', '1500', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '', '13.16', '1.92'] },
+    { h: 8.0 * s, necType: 7, cells: ['8 - 10', 'CALENTADOR DE AGUA', '6000', '240', '6', '8', 'THHN', 'GFCI', '2', '50', 'PVC - 25', '26.32', '26.32', '0.37'] },
+    { h: 8.0 * s, necType: 5, cells: ['9', 'BAÑO', '0 (Nota 10)', '120', '12', '12', 'THHN', 'GFCI', '1', '20', 'PVC - 13', '0.00', '', '1.21'] },
+    { h: 5.8 * s, necType: 0, cells: ['11 - 12', 'RESERVA', '', '', '', '', '', '', '', '', '', '', '', ''] }
   ];
 
   const yStartData = curY;
@@ -1663,7 +1930,8 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     for (let c = 0; c < colW.length; c++) {
       out.push(makeTableCellEntity({
         x: colX[c], y: nextY, w: colW[c], h: dr.h,
-        text: dr.cells[c] || '', font, fontH: cellFontH, align: 'center', padX: 0.7 * s, layer, groupId: assignGroupId
+        text: dr.cells[c] || '', font, fontH: cellFontH, align: 'center', padX: 0.7 * s, layer, groupId: assignGroupId,
+        extra: { necCircuitType: dr.necType }
       }));
     }
     curY = nextY;
@@ -1673,54 +1941,107 @@ function buildVistaBoardTableEntities(originX, originY, scale = 1.0, assignGroup
     addLine(colX[c], yStartData, colX[c], curY);
   }
 
-  // Fila Resumen 1: Factor de Potencia | Factor de Demanda | Corriente Total por Fase | 100.9 A | 87.7 A | (vacía)
+  // Doble línea horizontal separando el cuerpo de circuitos de la Fila Resumen 1
+  const ySum1Top = roundCoord(curY - dblGap);
+  addLine(originX, ySum1Top, originX + totalW, ySum1Top);
+  curY = ySum1Top;
+
+  // Fila Resumen 1 con doble línea vertical entre bloques:
+  // [FACTOR DE POTENCIA | 0.95] || [FACTOR DE DEMANDA (%) | 86.42] || [CORRIENTE TOTAL POR FASE (A) | 100.9 A | 87.7 A] || [vacía]
   const sum1H = roundCoord(6.4 * s);
   const yAfterSum1 = roundCoord(curY - sum1H);
   addLine(originX, yAfterSum1, originX + totalW, yAfterSum1);
+  const sum1DoubleSplits = new Set([3, 8, 13]);
   const sum1Spans = [
-    { cStart: 0, cEnd: 3, text: 'FACTOR DE POTENCIA: 0.95', boldBeforeColon: true },
-    { cStart: 3, cEnd: 8, text: 'FACTOR DE DEMANDA: 86.4%', boldBeforeColon: true },
-    { cStart: 8, cEnd: 11, text: 'CORRIENTE TOTAL POR FASE', bold: true },
-    { cStart: 11, cEnd: 12, text: '100.9 A' },
-    { cStart: 12, cEnd: 13, text: '87.7 A' },
+    { cStart: 0, cEnd: 2, text: 'FACTOR DE POTENCIA', bold: true },
+    { cStart: 2, cEnd: 3, text: '0.95', extra: { boardField: 'powerFactor' } },
+    { cStart: 3, cEnd: 7, text: 'FACTOR DE DEMANDA (%)', bold: true },
+    { cStart: 7, cEnd: 8, text: '86.42', extra: { boardField: 'demandFactor' } },
+    { cStart: 8, cEnd: 11, text: 'CORRIENTE TOTAL POR FASE (A)', bold: true },
+    { cStart: 11, cEnd: 12, text: '100.88 A', extra: { boardField: 'phaseACurrent' } },
+    { cStart: 12, cEnd: 13, text: '87.72 A', extra: { boardField: 'phaseBCurrent' } },
     { cStart: 13, cEnd: 14, text: '' }
   ];
   for (const sp of sum1Spans) {
-    const sx = colX[sp.cStart];
-    const sw = colX[sp.cEnd] - sx;
-    if (sp.cStart > 0) addLine(sx, curY, sx, yAfterSum1);
+    const leftPad = sum1DoubleSplits.has(sp.cStart) ? halfDbl : 0;
+    const rightPad = sum1DoubleSplits.has(sp.cEnd) ? halfDbl : 0;
+    const sx = roundCoord(colX[sp.cStart] + leftPad);
+    const ex = roundCoord(colX[sp.cEnd] - rightPad);
+    const sw = roundCoord(ex - sx);
+    if (sp.cStart > 0) {
+      if (sum1DoubleSplits.has(sp.cStart)) {
+        addLine(colX[sp.cStart] - halfDbl, curY, colX[sp.cStart] - halfDbl, yAfterSum1);
+        addLine(colX[sp.cStart] + halfDbl, curY, colX[sp.cStart] + halfDbl, yAfterSum1);
+      } else {
+        addLine(colX[sp.cStart], curY, colX[sp.cStart], yAfterSum1);
+      }
+    }
     out.push(makeTableCellEntity({
       x: sx, y: yAfterSum1, w: sw, h: sum1H,
-      text: sp.text, font, fontH: footerFontH, align: 'center', padX: 0.8 * s,
-      bold: sp.bold, boldBeforeColon: Boolean(sp.boldBeforeColon), layer, groupId: assignGroupId
+      text: sp.text, font, fontH: footerFontH, align: 'center', padX: 0.7 * s,
+      bold: sp.bold, boldBeforeColon: Boolean(sp.boldBeforeColon), layer, groupId: assignGroupId,
+      extra: sp.extra || null
     }));
   }
   curY = yAfterSum1;
 
-  // Fila Resumen 2 (Inferior): Características | Carga Demandada | Carga Total
+  // Doble línea horizontal separando la Fila Resumen 1 de la Fila Resumen 2
+  const ySum2Top = roundCoord(curY - dblGap);
+  addLine(originX, ySum2Top, originX + totalW, ySum2Top);
+  curY = ySum2Top;
+
+  // Fila Resumen 2 (Inferior) con doble línea vertical entre bloques:
+  // [CARACTERÍSTICAS] || [CARGA DEMANDADA (kW) / 18.58] || [CARGA TOTAL (kW) / 21.50]
   const sum2H = roundCoord(11.0 * s);
   const yAfterSum2 = roundCoord(curY - sum2H);
+  const ySum2Mid = roundCoord(curY - sum2H * 0.50);
   addLine(originX, yAfterSum2, originX + totalW, yAfterSum2);
-  const sum2Spans = [
-    {
-      cStart: 0,
-      cEnd: 10,
-      text: 'CARACTERÍSTICAS: CENTRO DE CARGA MONOFÁSICO 120/240 V, 3 HILOS + TIERRA, 12 ESPACIOS, BARRAS DE 100 A,\nGABINETE NEMA 1 EMPOTRADO, CON BARRA DE TIERRA AISLADA DE BARRA DE NEUTRO.',
-      boldBeforeColon: true
-    },
-    { cStart: 10, cEnd: 12, text: 'CARGA DEMANDADA:\n18.58 kW', boldFirstLine: true },
-    { cStart: 12, cEnd: 14, text: 'CARGA TOTAL:\n21.5 kW', boldFirstLine: true }
-  ];
-  for (const sp of sum2Spans) {
-    const sx = colX[sp.cStart];
-    const sw = colX[sp.cEnd] - sx;
-    if (sp.cStart > 0) addLine(sx, curY, sx, yAfterSum2);
-    out.push(makeTableCellEntity({
-      x: sx, y: yAfterSum2, w: sw, h: sum2H,
-      text: sp.text, font, fontH: footerFontH, align: 'center', padX: 0.9 * s,
-      bold: sp.bold, boldFirstLine: Boolean(sp.boldFirstLine), boldBeforeColon: Boolean(sp.boldBeforeColon), layer, groupId: assignGroupId
-    }));
-  }
+
+  // Doble línea vertical entre Características y Carga Demandada (colX[10]) y entre Carga Demandada y Carga Total (colX[12])
+  const x10L = roundCoord(colX[10] - halfDbl);
+  const x10R = roundCoord(colX[10] + halfDbl);
+  const x12L = roundCoord(colX[12] - halfDbl);
+  const x12R = roundCoord(colX[12] + halfDbl);
+  addLine(x10L, curY, x10L, yAfterSum2);
+  addLine(x10R, curY, x10R, yAfterSum2);
+  addLine(x12L, curY, x12L, yAfterSum2);
+  addLine(x12R, curY, x12R, yAfterSum2);
+
+  // Líneas horizontales internas (una por cada bloque, sin cruzar el hueco de la doble línea vertical)
+  addLine(x10R, ySum2Mid, x12L, ySum2Mid);
+  addLine(x12R, ySum2Mid, colX[14], ySum2Mid);
+
+  // Características (cols 0..10, altura completa)
+  out.push(makeTableCellEntity({
+    x: colX[0], y: yAfterSum2, w: roundCoord(x10L - colX[0]), h: sum2H,
+    text: 'CARACTERÍSTICAS: CENTRO DE CARGA MONOFÁSICO 120/240 V, 3 HILOS + TIERRA, 12 ESPACIOS, BARRAS DE 100 A,\nGABINETE NEMA 1 EMPOTRADO, CON BARRA DE TIERRA AISLADA DE BARRA DE NEUTRO.',
+    font, fontH: footerFontH, align: 'center', padX: 0.9 * s,
+    boldBeforeColon: true, layer, groupId: assignGroupId
+  }));
+  // Carga Demandada (kW): etiqueta superior + subcelda de valor inferior
+  const sum2SubHdrH = roundCoord(curY - ySum2Mid);
+  const sum2SubValH = roundCoord(ySum2Mid - yAfterSum2);
+  out.push(makeTableCellEntity({
+    x: x10R, y: ySum2Mid, w: roundCoord(x12L - x10R), h: sum2SubHdrH,
+    text: 'CARGA DEMANDADA (kW)', font, fontH: roundCoord(2.55 * s), align: 'center', padX: 0.6 * s,
+    bold: true, layer, groupId: assignGroupId
+  }));
+  out.push(makeTableCellEntity({
+    x: x10R, y: yAfterSum2, w: roundCoord(x12L - x10R), h: sum2SubValH,
+    text: '18.58', font, fontH: footerFontH, align: 'center', padX: 0.6 * s,
+    layer, groupId: assignGroupId, extra: { boardField: 'demandLoadKw' }
+  }));
+  // Carga Total (kW): etiqueta superior + subcelda de valor inferior
+  out.push(makeTableCellEntity({
+    x: x12R, y: ySum2Mid, w: roundCoord(colX[14] - x12R), h: sum2SubHdrH,
+    text: 'CARGA TOTAL (kW)', font, fontH: roundCoord(2.55 * s), align: 'center', padX: 0.6 * s,
+    bold: true, layer, groupId: assignGroupId
+  }));
+  out.push(makeTableCellEntity({
+    x: x12R, y: yAfterSum2, w: roundCoord(colX[14] - x12R), h: sum2SubValH,
+    text: '21.50', font, fontH: footerFontH, align: 'center', padX: 0.6 * s,
+    layer, groupId: assignGroupId, extra: { boardField: 'totalLoadKw' }
+  }));
   curY = yAfterSum2;
 
   // Bordes verticales exteriores izquierdo y derecho
@@ -2257,6 +2578,628 @@ function getActiveSelectedBoardRow() {
 }
 
 // =========================================================================
+// CÁLCULOS AUTOMÁTICOS DE TABLA DE TABLERO (CARGA TOTAL Y FACTOR DE DEMANDA)
+// =========================================================================
+function findVistaBoardSummaryCells(groupId, entitiesList = state.entities) {
+  if (!groupId || !Array.isArray(entitiesList)) return null;
+  const cells = entitiesList.filter(e => e && e.groupId === groupId && e.type === 'text' && e.cellBox);
+  if (cells.length === 0) return null;
+
+  const findRightValueCell = (labelRegex, fieldName) => {
+    const tagged = cells.find(c => c.boardField === fieldName);
+    if (tagged) return { cell: tagged, isCombined: false };
+    const lbl = cells.find(c => labelRegex.test(c.text || ''));
+    if (!lbl) return null;
+    const rightX = lbl.cellBox.x + lbl.cellBox.w;
+    const rightCell = cells.find(c =>
+      c.id !== lbl.id &&
+      Math.abs(c.cellBox.y - lbl.cellBox.y) < Math.max(0.8, lbl.cellBox.h * 0.25) &&
+      Math.abs(c.cellBox.x - rightX) < Math.max(1.5, lbl.cellBox.w * 0.08)
+    );
+    if (rightCell) return { cell: rightCell, isCombined: false };
+    return { cell: lbl, isCombined: true };
+  };
+
+  const findBelowValueCell = (labelRegex, fieldName) => {
+    const tagged = cells.find(c => c.boardField === fieldName);
+    if (tagged) return { cell: tagged, isCombined: false };
+    const lbl = cells.find(c => labelRegex.test(c.text || ''));
+    if (!lbl) return null;
+    const belowCell = cells.find(c =>
+      c.id !== lbl.id &&
+      Math.abs(c.cellBox.x - lbl.cellBox.x) < Math.max(1.5, lbl.cellBox.w * 0.08) &&
+      Math.abs((c.cellBox.y + c.cellBox.h) - lbl.cellBox.y) < Math.max(1.5, lbl.cellBox.h * 0.35)
+    );
+    if (belowCell) return { cell: belowCell, isCombined: false };
+    return { cell: lbl, isCombined: true };
+  };
+
+  const findPhaseCurrentCells = () => {
+    const taggedA = cells.find(c => c.boardField === 'phaseACurrent');
+    const taggedB = cells.find(c => c.boardField === 'phaseBCurrent');
+    if (taggedA && taggedB) return { phaseA: taggedA, phaseB: taggedB };
+    const lbl = cells.find(c => /CORRIENTE\s+TOTAL\s+POR\s+FASE/i.test(c.text || ''));
+    if (!lbl) return { phaseA: taggedA || null, phaseB: taggedB || null };
+    const sameRowRight = cells
+      .filter(c =>
+        c.id !== lbl.id &&
+        Math.abs(c.cellBox.y - lbl.cellBox.y) < Math.max(0.8, lbl.cellBox.h * 0.25) &&
+        c.cellBox.x >= lbl.cellBox.x + lbl.cellBox.w - Math.max(1.5, lbl.cellBox.w * 0.08)
+      )
+      .sort((a, b) => a.cellBox.x - b.cellBox.x);
+    return {
+      phaseA: taggedA || sameRowRight[0] || null,
+      phaseB: taggedB || sameRowRight[1] || null
+    };
+  };
+
+  const phaseCells = findPhaseCurrentCells();
+  return {
+    powerFactor: findRightValueCell(/FACTOR DE POTENCIA/i, 'powerFactor'),
+    demandFactor: findRightValueCell(/FACTOR DE DEMANDA/i, 'demandFactor'),
+    demandLoad: findBelowValueCell(/CARGA DEMANDADA/i, 'demandLoadKw'),
+    totalLoad: findBelowValueCell(/CARGA TOTAL/i, 'totalLoadKw'),
+    phaseACurrent: phaseCells.phaseA,
+    phaseBCurrent: phaseCells.phaseB
+  };
+}
+
+// =========================================================================
+// CATÁLOGO NEC (ART. 220 PARTE III) Y CÁLCULOS DEL TABLERO DE DISTRIBUCIÓN
+// =========================================================================
+const NEC_CIRCUIT_TYPES = [
+  { id: 1, shortLabel: 'Iluminación general', label: '1 · Iluminación general', group: 'general', necRef: 'Tabla 220.42' },
+  { id: 2, shortLabel: 'Tomacorrientes generales', label: '2 · Tomacorrientes generales', group: 'general', necRef: 'Tabla 220.42' },
+  { id: 3, shortLabel: 'Tomas cocina (peq. electrodom.)', label: '3 · Tomas cocina (peq. electrodom.)', group: 'general', necRef: 'Art. 220.52(A)' },
+  { id: 4, shortLabel: 'Lavandería', label: '4 · Lavandería', group: 'general', necRef: 'Art. 220.52(B)' },
+  { id: 5, shortLabel: 'Baño', label: '5 · Baño', group: 'general', necRef: 'Tabla 220.42' },
+  { id: 6, shortLabel: 'Cocina eléctrica', label: '6 · Cocina eléctrica', group: 'range', necRef: 'Tabla 220.55' },
+  { id: 7, shortLabel: 'Electrodoméstico fijo', label: '7 · Electrodoméstico fijo', group: 'fixed', necRef: 'Art. 220.53' },
+  { id: 8, shortLabel: 'Secadora eléctrica', label: '8 · Secadora eléctrica', group: 'dryer', necRef: 'Art. 220.54' },
+  { id: 9, shortLabel: 'A/C o Calefacción', label: '9 · A/C o Calefacción', group: 'hvac', necRef: 'Art. 220.60' },
+  { id: 10, shortLabel: 'Carga especial (100%)', label: '10 · Carga especial (100%)', group: 'direct100', necRef: '100% directo' },
+  { id: 0, shortLabel: 'Reserva / No computa', label: '0 · Reserva / No computa', group: 'exclude', necRef: 'Excluido' }
+];
+
+function normalizeNecCircuitTypeId(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n)) return null;
+  return NEC_CIRCUIT_TYPES.some(t => t.id === n) ? n : null;
+}
+
+function getNecCircuitTypeMeta(typeId) {
+  const valid = normalizeNecCircuitTypeId(typeId);
+  return NEC_CIRCUIT_TYPES.find(t => t.id === valid) || NEC_CIRCUIT_TYPES[1];
+}
+
+function normalizeNecMatchText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
+function inferNecCircuitTypeFromDescription(descText, wattsText = '') {
+  const s = normalizeNecMatchText(descText);
+  const wStr = String(wattsText || '').trim();
+  if (!s && !wStr) return 0;
+  if (/\b(RESERVA|SPARE|VACIO|VACIA|LIBRE|DISPONIBLE)\b/.test(s)) return 0;
+  if ((/\bTOMA/.test(s) || /\bPEQ/.test(s)) && /\b(COCINA|DESAYUNADOR|ISLA|COMEDOR)\b/.test(s)) return 3;
+  if (/\b(COCINA|ESTUFA|PLANTILLA|HORNO|VITROCERAM|INDUCCION)\b/.test(s)) return 6;
+  if (/\b(SECADORA|DRYER)\b/.test(s)) return 8;
+  if (/\b(LAVANDER|PILAS|LAVADORA)\b/.test(s)) return 4;
+  if (/\b(BANO|BANOS|SANITAR)\b/.test(s)) return 5;
+  if (/\b(LUZ|LUCES|ILUMIN|ALUMBR|LAMPARA|LUMINAR)\b/.test(s)) return 1;
+  if (/\b(AIRE|A\/C|MINI\s*SPLIT|MINISPLIT|CLIMAT|CALEFACC|HVAC)\b/.test(s) || /(^|\s)AC(\s|$)/.test(s)) return 9;
+  if (/\b(CALENTADOR|TERMODUCHA|DUCHA|BOMBA|HIDRONEUM|PORTON|LAVAVAJILL|TRITURADOR|EXTRACTOR|TANQUE|FIJO|MICROONDAS|REFRIG|CONGELADOR)\b/.test(s)) return 7;
+  if (/\b(CARGADOR|VEHICULO|EV|SUBTABLERO|ALIMENTADOR|PANEL|TABLERO)\b/.test(s)) return 10;
+  if (/\b(TOMA|RECEPT|OUTLET)\b/.test(s)) return 2;
+  return 2;
+}
+
+function getBoardRowExplicitNecCircuitType(row) {
+  if (!row || !Array.isArray(row.cells)) return null;
+  for (const c of row.cells) {
+    if (!c) continue;
+    const id = normalizeNecCircuitTypeId(c.necCircuitType);
+    if (id !== null) return id;
+  }
+  return null;
+}
+
+function applyNecCircuitTypeToBoardRow(row, typeId) {
+  const validId = normalizeNecCircuitTypeId(typeId);
+  if (validId === null || !row || !Array.isArray(row.cells)) return false;
+  for (const c of row.cells) {
+    if (c) c.necCircuitType = validId;
+  }
+  return true;
+}
+
+function ensureBoardTableRowNecTypes(info) {
+  if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows)) return false;
+  let updated = false;
+  for (const row of info.dataRows) {
+    if (!row || !Array.isArray(row.cells) || row.cells.length === 0) continue;
+    let id = getBoardRowExplicitNecCircuitType(row);
+    if (id === null) {
+      const descTxt = (row.cells[1] && row.cells[1].text) || '';
+      const wattsTxt = (row.cells[2] && row.cells[2].text) || '';
+      id = inferNecCircuitTypeFromDescription(descTxt, wattsTxt);
+      updated = true;
+    }
+    for (const c of row.cells) {
+      if (c && normalizeNecCircuitTypeId(c.necCircuitType) !== id) {
+        c.necCircuitType = id;
+      }
+    }
+  }
+  return updated;
+}
+
+function lockBoardRowNecTypeForCell(cellEntity) {
+  if (!cellEntity || !cellEntity.groupId || !cellEntity.cellBox) return;
+  const info = analyzeVistaTableGroup(cellEntity.groupId, state.entities);
+  if (!info || info.kind !== 'board') return;
+  ensureBoardTableRowNecTypes(info);
+}
+
+function setSelectedBoardRowNecCircuitType(typeId, groupId = null) {
+  if (state.workspaceMode !== 'vista') return false;
+  const validId = normalizeNecCircuitTypeId(typeId);
+  if (validId === null) return false;
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board') return false;
+  ensureBoardTableRowNecTypes(info);
+  const selRow = findSelectedDataRowInTable(info);
+  if (!selRow) {
+    showToast('Selecciona una fila de circuito para asignar su tipo NEC', 'warning');
+    return false;
+  }
+  const prevId = getBoardRowExplicitNecCircuitType(selRow);
+  applyNecCircuitTypeToBoardRow(selRow, validId);
+  state.lastActiveTableGroupId = info.groupId;
+  if (prevId !== validId) {
+    pushHistory();
+  }
+  updateVistaTableQuickBarUI();
+  const meta = getNecCircuitTypeMeta(validId);
+  showToast(`Fila #${selRow.index + 1} → ${meta.label} (${meta.necRef})`, 'bolt');
+  return true;
+}
+
+function parseNumericBoardCellValue(text) {
+  const raw = String(text || '').replace(/,/g, '.');
+  const m = raw.match(/-?\d+(?:\.\d+)?/);
+  if (!m) return NaN;
+  const v = parseFloat(m[0]);
+  return Number.isFinite(v) ? v : NaN;
+}
+
+function calculateBoardTableTotalLoad(groupId = null, opts = null) {
+  const silent = Boolean(opts && opts.silent);
+  const recordHistory = !(opts && opts.recordHistory === false);
+  if (state.workspaceMode !== 'vista') {
+    if (!silent) showToast('Cambia a la pestaña Vista para calcular en la Tabla de Tablero', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows) || info.dataRows.length === 0) {
+    if (!silent) showToast('Primero selecciona una Tabla de Tablero de Distribución en Vista', 'warning');
+    return null;
+  }
+  ensureBoardTableRowNecTypes(info);
+  const summaryCells = findVistaBoardSummaryCells(info.groupId, state.entities);
+  if (!summaryCells || !summaryCells.totalLoad || !summaryCells.totalLoad.cell) {
+    if (!silent) showToast('No se encontró la casilla de CARGA TOTAL (kW) en esta tabla', 'warning');
+    return null;
+  }
+
+  let totalWatts = 0;
+  let countedRows = 0;
+  for (const row of info.dataRows) {
+    if (!row || !row.cells || row.cells.length < 3) continue;
+    const typeId = getBoardRowExplicitNecCircuitType(row);
+    if (typeId === 0) continue;
+    const rawCarga = String((row.cells[2] && row.cells[2].text) || '').trim();
+    if (!rawCarga) continue;
+    const wVal = parseNumericBoardCellValue(rawCarga);
+    if (Number.isFinite(wVal) && wVal >= 0) {
+      totalWatts += wVal;
+      countedRows++;
+    }
+  }
+
+  const totalKw = totalWatts / 1000;
+  const totalKwStr = (Math.round(totalKw * 100 + 1e-9) / 100).toFixed(2);
+  const target = summaryCells.totalLoad;
+  target.cell.text = target.isCombined
+    ? `CARGA TOTAL:\n${totalKwStr} kW`
+    : totalKwStr;
+
+  state.lastActiveTableGroupId = info.groupId;
+  if (recordHistory) {
+    pushHistory();
+    updateVistaTableQuickBarUI();
+  }
+  if (!silent) {
+    showToast(`Carga Total calculada: ${totalKwStr} kW (${totalWatts} W en ${countedRows} circuito(s))`, 'calculate');
+  }
+  return { totalWatts, totalKw, totalKwStr, countedRows };
+}
+
+function computeNecRangeDemandWatts(rangeWattsList) {
+  const loads = (rangeWattsList || []).filter(w => Number.isFinite(w) && w > 0);
+  const n = loads.length;
+  if (n === 0) return 0;
+  const installedSum = loads.reduce((a, b) => a + b, 0);
+  if (n === 1) {
+    const w = loads[0];
+    if (w <= 8000) return w;
+    if (w <= 12000) return 8000;
+    const extraKw = Math.round((w - 12000) / 1000);
+    return 8000 * (1 + 0.05 * extraKw);
+  }
+  const colCKwTable = { 1: 8, 2: 11, 3: 14, 4: 17, 5: 20, 6: 21, 7: 22, 8: 23, 9: 24, 10: 25 };
+  const baseKw = colCKwTable[n] || (15 + n);
+  const avgKw = loads.reduce((a, w) => a + Math.max(12000, w), 0) / n / 1000;
+  const extraKw = avgKw > 12 ? Math.round(avgKw - 12) : 0;
+  const colCDemand = baseKw * 1000 * (1 + 0.05 * extraKw);
+  return Math.min(installedSum, colCDemand);
+}
+
+function computeNecDryerDemandWatts(dryerWattsList) {
+  const loads = (dryerWattsList || []).filter(w => Number.isFinite(w) && w > 0);
+  const n = loads.length;
+  if (n === 0) return 0;
+  const baseSum = loads.reduce((a, w) => a + Math.max(5000, w), 0);
+  const factors = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 0.85, 6: 0.75, 7: 0.65, 8: 0.60, 9: 0.55, 10: 0.50 };
+  const factor = factors[n] !== undefined ? factors[n] : 0.47;
+  return baseSum * factor;
+}
+
+function calculateBoardTableDemandLoad(groupId = null, opts = null) {
+  const silent = Boolean(opts && opts.silent);
+  const recordHistory = !(opts && opts.recordHistory === false);
+  if (state.workspaceMode !== 'vista') {
+    if (!silent) showToast('Cambia a la pestaña Vista para calcular en la Tabla de Tablero', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows) || info.dataRows.length === 0) {
+    if (!silent) showToast('Primero selecciona una Tabla de Tablero de Distribución en Vista', 'warning');
+    return null;
+  }
+  ensureBoardTableRowNecTypes(info);
+  const summaryCells = findVistaBoardSummaryCells(info.groupId, state.entities);
+  if (!summaryCells || !summaryCells.demandLoad || !summaryCells.demandLoad.cell) {
+    if (!silent) showToast('No se encontró la casilla de CARGA DEMANDADA (kW) en esta tabla', 'warning');
+    return null;
+  }
+
+  let generalWatts = 0;
+  const rangeLoads = [];
+  const fixedLoads = [];
+  const dryerLoads = [];
+  let hvacCoolingWatts = 0;
+  let hvacHeatingWatts = 0;
+  let direct100Watts = 0;
+
+  for (const row of info.dataRows) {
+    if (!row || !row.cells || row.cells.length < 3) continue;
+    const typeId = getBoardRowExplicitNecCircuitType(row);
+    const meta = getNecCircuitTypeMeta(typeId);
+    if (meta.group === 'exclude') continue;
+    const rawCarga = String((row.cells[2] && row.cells[2].text) || '').trim();
+    if (!rawCarga) continue;
+    const wVal = parseNumericBoardCellValue(rawCarga);
+    if (!Number.isFinite(wVal) || wVal <= 0) continue;
+
+    if (meta.group === 'general') {
+      generalWatts += wVal;
+    } else if (meta.group === 'range') {
+      rangeLoads.push(wVal);
+    } else if (meta.group === 'fixed') {
+      fixedLoads.push(wVal);
+    } else if (meta.group === 'dryer') {
+      dryerLoads.push(wVal);
+    } else if (meta.group === 'hvac') {
+      const descNorm = normalizeNecMatchText((row.cells[1] && row.cells[1].text) || '');
+      if (/\b(CALEFACC|HEATER|CALEFACTOR)\b/.test(descNorm)) {
+        hvacHeatingWatts += wVal;
+      } else {
+        hvacCoolingWatts += wVal;
+      }
+    } else if (meta.group === 'direct100') {
+      direct100Watts += wVal;
+    }
+  }
+
+  let generalDemand = 0;
+  if (generalWatts <= 3000) {
+    generalDemand = generalWatts;
+  } else if (generalWatts <= 120000) {
+    generalDemand = 3000 + 0.35 * (generalWatts - 3000);
+  } else {
+    generalDemand = 3000 + 0.35 * 117000 + 0.25 * (generalWatts - 120000);
+  }
+
+  const rangeDemand = computeNecRangeDemandWatts(rangeLoads);
+  const fixedInstalled = fixedLoads.reduce((a, b) => a + b, 0);
+  const fixedFactor = fixedLoads.length >= 4 ? 0.75 : 1.0;
+  const fixedDemand = fixedInstalled * fixedFactor;
+  const dryerDemand = computeNecDryerDemandWatts(dryerLoads);
+  const hvacDemand = Math.max(hvacCoolingWatts, hvacHeatingWatts);
+  const direct100Demand = direct100Watts;
+
+  const totalDemandWatts = generalDemand + rangeDemand + fixedDemand + dryerDemand + hvacDemand + direct100Demand;
+  const demandKw = totalDemandWatts / 1000;
+  const demandKwStr = (Math.round(demandKw * 100 + 1e-9) / 100).toFixed(2);
+
+  const target = summaryCells.demandLoad;
+  target.cell.text = target.isCombined
+    ? `CARGA DEMANDADA:\n${demandKwStr} kW`
+    : demandKwStr;
+
+  state.lastActiveTableGroupId = info.groupId;
+  if (recordHistory) {
+    pushHistory();
+    updateVistaTableQuickBarUI();
+  }
+
+  if (!silent) {
+    const parts = [];
+    if (generalDemand > 0) parts.push(`Gen ${Math.round(generalDemand)}W`);
+    if (rangeDemand > 0) parts.push(`Cocina ${Math.round(rangeDemand)}W`);
+    if (fixedDemand > 0) parts.push(`Fijos(${fixedLoads.length}, ${Math.round(fixedFactor * 100)}%) ${Math.round(fixedDemand)}W`);
+    if (dryerDemand > 0) parts.push(`Secadora ${Math.round(dryerDemand)}W`);
+    if (hvacDemand > 0) parts.push(`Clima ${Math.round(hvacDemand)}W`);
+    if (direct100Demand > 0) parts.push(`Esp.100% ${Math.round(direct100Demand)}W`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(' + ')})` : '';
+    showToast(`Carga Demandada NEC: ${demandKwStr} kW${breakdown}`, 'calculate');
+  }
+
+  return {
+    generalWatts,
+    generalDemand,
+    rangeDemand,
+    fixedCount: fixedLoads.length,
+    fixedFactor,
+    fixedDemand,
+    dryerDemand,
+    hvacDemand,
+    direct100Demand,
+    totalDemandWatts,
+    demandKw,
+    demandKwStr
+  };
+}
+
+function calculateBoardTableDemandFactor(groupId = null, opts = null) {
+  const silent = Boolean(opts && opts.silent);
+  const recordHistory = !(opts && opts.recordHistory === false);
+  if (state.workspaceMode !== 'vista') {
+    if (!silent) showToast('Cambia a la pestaña Vista para calcular en la Tabla de Tablero', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board') {
+    if (!silent) showToast('Primero selecciona una Tabla de Tablero de Distribución en Vista', 'warning');
+    return null;
+  }
+  const summaryCells = findVistaBoardSummaryCells(info.groupId, state.entities);
+  if (!summaryCells || !summaryCells.demandFactor || !summaryCells.demandFactor.cell) {
+    if (!silent) showToast('No se encontró la casilla de FACTOR DE DEMANDA (%) en esta tabla', 'warning');
+    return null;
+  }
+  if (!summaryCells.demandLoad || !summaryCells.demandLoad.cell) {
+    if (!silent) showToast('No se encontró la casilla de CARGA DEMANDADA (kW) en esta tabla', 'warning');
+    return null;
+  }
+  if (!summaryCells.totalLoad || !summaryCells.totalLoad.cell) {
+    if (!silent) showToast('No se encontró la casilla de CARGA TOTAL (kW) en esta tabla', 'warning');
+    return null;
+  }
+
+  const demandKw = parseNumericBoardCellValue(summaryCells.demandLoad.cell.text);
+  const totalKw = parseNumericBoardCellValue(summaryCells.totalLoad.cell.text);
+
+  if (!Number.isFinite(demandKw) || demandKw < 0) {
+    if (!silent) showToast('Ingresa primero un valor numérico válido en CARGA DEMANDADA (kW)', 'warning');
+    return null;
+  }
+  if (!Number.isFinite(totalKw) || totalKw <= 0) {
+    if (!silent) showToast('Calcula o ingresa primero un valor mayor a 0 en CARGA TOTAL (kW)', 'warning');
+    return null;
+  }
+
+  const demandPct = (demandKw / totalKw) * 100;
+  const demandPctStr = (Math.round(demandPct * 100 + 1e-9) / 100).toFixed(2);
+  const target = summaryCells.demandFactor;
+  target.cell.text = target.isCombined
+    ? `FACTOR DE DEMANDA: ${demandPctStr}%`
+    : demandPctStr;
+
+  state.lastActiveTableGroupId = info.groupId;
+  if (recordHistory) {
+    pushHistory();
+    updateVistaTableQuickBarUI();
+  }
+  if (!silent) {
+    showToast(`Factor de Demanda calculado: ${demandPctStr}% (${demandKw} kW / ${totalKw} kW)`, 'calculate');
+  }
+  return { demandKw, totalKw, demandPct, demandPctStr };
+}
+
+function inferBoardCircuitPhasesFromNumber(circuitText, voltsVal, polesVal, fallbackHasA = false, fallbackHasB = false) {
+  const nums = (String(circuitText || '').match(/\d+/g) || [])
+    .map(n => parseInt(n, 10))
+    .filter(n => Number.isFinite(n) && n >= 1);
+  const isTwoPole = (Number.isFinite(voltsVal) && voltsVal >= 200) || (Number.isFinite(polesVal) && polesVal >= 2);
+  const spacePhase = n => (Math.floor((n - 1) / 2) % 2 === 0 ? 'A' : 'B');
+
+  if (nums.length > 0) {
+    let hasA = nums.some(n => spacePhase(n) === 'A');
+    let hasB = nums.some(n => spacePhase(n) === 'B');
+    let warning = null;
+    if (isTwoPole) {
+      if (nums.length >= 2 && !(hasA && hasB)) {
+        warning = `Circuito "${String(circuitText || '').trim()}" (${voltsVal || 240}V) usa espacios en la misma fase`;
+      }
+      hasA = true;
+      hasB = true;
+    }
+    return { hasA, hasB, warning };
+  }
+
+  if (isTwoPole) {
+    return { hasA: true, hasB: true, warning: null };
+  }
+  if (fallbackHasA || fallbackHasB) {
+    return { hasA: fallbackHasA, hasB: fallbackHasB, warning: null };
+  }
+  return { hasA: true, hasB: false, warning: null };
+}
+
+function calculateBoardTablePhaseCurrents(groupId = null, opts = null) {
+  const silent = Boolean(opts && opts.silent);
+  const recordHistory = !(opts && opts.recordHistory === false);
+  if (state.workspaceMode !== 'vista') {
+    if (!silent) showToast('Cambia a la pestaña Vista para calcular en la Tabla de Tablero', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows) || info.dataRows.length === 0) {
+    if (!silent) showToast('Primero selecciona una Tabla de Tablero de Distribución en Vista', 'warning');
+    return null;
+  }
+  ensureBoardTableRowNecTypes(info);
+  const summaryCells = findVistaBoardSummaryCells(info.groupId, state.entities);
+  if (!summaryCells || (!summaryCells.phaseACurrent && !summaryCells.phaseBCurrent)) {
+    if (!silent) showToast('No se encontraron las casillas de CORRIENTE TOTAL POR FASE (A)', 'warning');
+    return null;
+  }
+
+  // Actualizar encabezado "FASE" antiguo a "FASE (A)" si aplica
+  const topDataY = info.dataRows[0].topY;
+  for (const ent of state.entities) {
+    if (ent.groupId !== info.groupId || ent.type !== 'text' || !ent.cellBox) continue;
+    if (ent.cellBox.y >= topDataY - 0.5 && String(ent.text || '').trim().toUpperCase() === 'FASE') {
+      ent.text = 'FASE (A)';
+    }
+  }
+
+  let pf = 0.95;
+  if (summaryCells.powerFactor && summaryCells.powerFactor.cell) {
+    const parsedPf = parseNumericBoardCellValue(summaryCells.powerFactor.cell.text);
+    if (Number.isFinite(parsedPf) && parsedPf > 0 && parsedPf <= 1) {
+      pf = parsedPf;
+    }
+  }
+
+  let phaseAAmps = 0;
+  let phaseBAmps = 0;
+  const warnings = [];
+  for (const row of info.dataRows) {
+    if (!row || !row.cells || row.cells.length < 11) continue;
+    const phaseACol = row.cells.length - 3;
+    const phaseBCol = row.cells.length - 2;
+    const cellA = row.cells[phaseACol];
+    const cellB = row.cells[phaseBCol];
+    const typeId = getBoardRowExplicitNecCircuitType(row);
+    const rawCarga = String((row.cells[2] && row.cells[2].text) || '').trim();
+    const wVal = parseNumericBoardCellValue(rawCarga);
+    const vVal = parseNumericBoardCellValue(row.cells[3] && row.cells[3].text);
+
+    if (typeId === 0 || !rawCarga || !Number.isFinite(wVal) || wVal < 0 || !Number.isFinite(vVal) || vVal <= 0) {
+      if (cellA) cellA.text = '';
+      if (cellB) cellB.text = '';
+      continue;
+    }
+
+    const polesCol = row.cells.length >= 14 ? 8 : (row.cells.length === 13 ? 8 : 6);
+    const polesVal = parseNumericBoardCellValue(row.cells[polesCol] && row.cells[polesCol].text);
+    const fallbackA = Boolean(String((cellA && cellA.text) || '').trim());
+    const fallbackB = Boolean(String((cellB && cellB.text) || '').trim());
+    const phaseInfo = inferBoardCircuitPhasesFromNumber(
+      row.cells[0] && row.cells[0].text,
+      vVal,
+      polesVal,
+      fallbackA,
+      fallbackB
+    );
+    if (phaseInfo.warning) warnings.push(phaseInfo.warning);
+
+    const amps = wVal > 0 ? (wVal / (vVal * pf)) : 0;
+    const ampsStr = (Math.round(amps * 100 + 1e-9) / 100).toFixed(2);
+    if (cellA) cellA.text = phaseInfo.hasA ? ampsStr : '';
+    if (cellB) cellB.text = phaseInfo.hasB ? ampsStr : '';
+    if (phaseInfo.hasA) phaseAAmps += amps;
+    if (phaseInfo.hasB) phaseBAmps += amps;
+  }
+
+  const phaseAStr = `${(Math.round(phaseAAmps * 100 + 1e-9) / 100).toFixed(2)} A`;
+  const phaseBStr = `${(Math.round(phaseBAmps * 100 + 1e-9) / 100).toFixed(2)} A`;
+  const maxPhase = Math.max(phaseAAmps, phaseBAmps);
+  const imbalancePct = maxPhase > 0 ? ((Math.abs(phaseAAmps - phaseBAmps) / maxPhase) * 100) : 0;
+  const imbalanceStr = `${imbalancePct.toFixed(1)}%`;
+
+  if (summaryCells.phaseACurrent) summaryCells.phaseACurrent.text = phaseAStr;
+  if (summaryCells.phaseBCurrent) summaryCells.phaseBCurrent.text = phaseBStr;
+
+  state.lastActiveTableGroupId = info.groupId;
+  if (recordHistory) {
+    pushHistory();
+    updateVistaTableQuickBarUI();
+  }
+  if (!silent) {
+    const warnSuffix = warnings.length > 0 ? ` · ⚠ ${warnings[0]}` : '';
+    showToast(`Corrientes por fase (FP ${pf}): A ${phaseAStr} · B ${phaseBStr} · Desbalance ${imbalanceStr}${warnSuffix}`, warnings.length > 0 ? 'warning' : 'calculate');
+  }
+  return { pf, phaseAAmps, phaseBAmps, phaseAStr, phaseBStr, imbalancePct, imbalanceStr, warnings };
+}
+
+function calculateBoardTableAll(groupId = null) {
+  if (state.workspaceMode !== 'vista') {
+    showToast('Cambia a la pestaña Vista para calcular en la Tabla de Tablero', 'warning');
+    return null;
+  }
+  closeInlineCellEditor(true);
+  const info = groupId ? analyzeVistaTableGroup(groupId, state.entities) : findTargetVistaTableInfo('board');
+  if (!info || info.kind !== 'board' || !Array.isArray(info.dataRows) || info.dataRows.length === 0) {
+    showToast('Primero selecciona una Tabla de Tablero de Distribución en Vista', 'warning');
+    return null;
+  }
+  const gid = info.groupId;
+  ensureBoardTableRowNecTypes(info);
+  const totalRes = calculateBoardTableTotalLoad(gid, { silent: true, recordHistory: false });
+  const demandRes = calculateBoardTableDemandLoad(gid, { silent: true, recordHistory: false });
+  const factorRes = calculateBoardTableDemandFactor(gid, { silent: true, recordHistory: false });
+  const phaseRes = calculateBoardTablePhaseCurrents(gid, { silent: true, recordHistory: false });
+
+  state.lastActiveTableGroupId = gid;
+  pushHistory();
+  updateVistaTableQuickBarUI();
+
+  const summaryParts = [];
+  if (totalRes) summaryParts.push(`Total ${totalRes.totalKwStr} kW`);
+  if (demandRes) summaryParts.push(`Dem. ${demandRes.demandKwStr} kW`);
+  if (factorRes) summaryParts.push(`FD ${factorRes.demandPctStr}%`);
+  if (phaseRes) summaryParts.push(`A ${phaseRes.phaseAStr} / B ${phaseRes.phaseBStr} (Desb. ${phaseRes.imbalanceStr})`);
+  const hasWarn = Boolean(phaseRes && phaseRes.warnings && phaseRes.warnings.length > 0);
+  const warnText = hasWarn ? ` · ⚠ ${phaseRes.warnings[0]}` : '';
+  showToast(`Tablero calculado: ${summaryParts.join(' · ')}${warnText}`, hasWarn ? 'warning' : 'calculate');
+  return { totalRes, demandRes, factorRes, phaseRes };
+}
+
+// =========================================================================
 // PONER Y QUITAR CIRCUITOS EN TABLA DE TABLERO DE DISTRIBUCIÓN (TA)
 // =========================================================================
 function addCircuitRowToVistaBoardTable() {
@@ -2270,6 +3213,7 @@ function addCircuitRowToVistaBoardTable() {
     showToast('⚠️ Primero coloca una "⚡ Tabla Tablero (TA)" en la hoja de Vista');
     return;
   }
+  ensureBoardTableRowNecTypes(info);
 
   const selRow = findSelectedDataRowInTable(info);
   const refRow = selRow || info.dataRows[info.dataRows.length - 1];
@@ -2277,6 +3221,8 @@ function addCircuitRowToVistaBoardTable() {
   const newH = roundCoord(stdRow.h || 8.2 * info.scale);
   const yInsert = roundCoord(refRow.bottomY);
   const gid = info.groupId;
+  const inheritedNecType = selRow ? getBoardRowExplicitNecCircuitType(selRow) : 2;
+  const rowNecType = inheritedNecType !== null ? inheritedNecType : 2;
 
   // 1) Desplazar hacia abajo (-newH) todas las filas y líneas por debajo de yInsert y extender bordes verticales
   for (const ent of state.entities) {
@@ -2307,7 +3253,7 @@ function addCircuitRowToVistaBoardTable() {
     }
   }
 
-  // 2) Crear línea divisoria horizontal inferior y las 11 casillas de texto de la nueva fila de circuito
+  // 2) Crear línea divisoria horizontal inferior y las casillas de texto de la nueva fila de circuito
   const newBottomY = roundCoord(yInsert - newH);
   state.entities.push({
     id: uid(), type: 'line',
@@ -2318,23 +3264,35 @@ function addCircuitRowToVistaBoardTable() {
 
   const nextCircuitNumber = String(info.dataRows.length + 1);
   const newCellIds = [];
+  const sourceRowCells = selRow && Array.isArray(selRow.cells) ? selRow.cells : null;
   for (let c = 0; c < stdRow.cells.length; c++) {
     const tmpl = stdRow.cells[c];
     const cb = tmpl.cellBox;
-    const defaultText = c === 0 ? nextCircuitNumber : (c === 1 ? 'NUEVO CIRCUITO' : '');
+    const srcCell = sourceRowCells
+      ? (sourceRowCells[c] || sourceRowCells.find(rc => rc && rc.cellBox && Math.abs(rc.cellBox.x - cb.x) < 0.5) || null)
+      : null;
+    const cellText = srcCell
+      ? (srcCell.text !== undefined && srcCell.text !== null ? String(srcCell.text) : '')
+      : (c === 0 ? nextCircuitNumber : (c === 1 ? 'NUEVO CIRCUITO' : ''));
+    const srcCb = srcCell && srcCell.cellBox ? srcCell.cellBox : null;
     const newCell = makeTableCellEntity({
       x: cb.x,
       y: newBottomY,
       w: cb.w,
       h: newH,
-      text: defaultText,
-      font: tmpl.font || 'Arial',
-      fontH: tmpl.height || roundCoord(2.55 * info.scale),
-      align: cb.align || 'center',
-      padX: cb.padX,
-      layer: info.layer,
-      groupId: gid
+      text: cellText,
+      font: (srcCell && srcCell.font) || tmpl.font || 'Arial',
+      fontH: (srcCell && srcCell.height) || tmpl.height || roundCoord(2.55 * info.scale),
+      align: (srcCb && srcCb.align) || cb.align || 'center',
+      padX: srcCb && srcCb.padX !== undefined ? srcCb.padX : cb.padX,
+      padY: srcCb && srcCb.padY !== undefined ? srcCb.padY : cb.padY,
+      bold: srcCell && srcCell.bold !== undefined ? srcCell.bold : undefined,
+      layer: (srcCell && srcCell.layer) || info.layer,
+      groupId: gid,
+      extra: { necCircuitType: rowNecType }
     });
+    if (srcCell && srcCell.italic) newCell.italic = true;
+    if (srcCell && typeof srcCell.opacity === 'number') newCell.opacity = srcCell.opacity;
     state.entities.push(newCell);
     newCellIds.push(newCell.id);
   }
@@ -2345,7 +3303,9 @@ function addCircuitRowToVistaBoardTable() {
   state.lastActiveTableRowY = roundCoord(newBottomY + newH * 0.5);
   pushHistory();
   updateVistaTableQuickBarUI();
-  showToast(`➕ Circuito agregado al Tablero (${info.dataRows.length + 1} filas de circuitos)`);
+  showToast(selRow
+    ? `➕ Circuito duplicado debajo de la fila #${selRow.index + 1} (${info.dataRows.length + 1} filas de circuitos)`
+    : `➕ Circuito agregado al Tablero (${info.dataRows.length + 1} filas de circuitos)`);
 }
 
 function removeCircuitRowFromVistaBoardTable() {
@@ -3358,15 +4318,52 @@ function updateVistaTableQuickBarUI() {
   const selectedArcs = getSelectedArcEntities();
   const selectedEllipses = getSelectedEllipseEntities();
   const selectedStrokes = [...selectedLines, ...selectedArcs, ...selectedEllipses];
+  const selectedBlocks = typeof getSelectedBlockEntities === 'function' ? getSelectedBlockEntities() : [];
+  const selectedTexts = typeof getSelectedTextEntities === 'function' ? getSelectedTextEntities() : [];
   const onlyStrokesSelected = selectedStrokes.length > 0 && selectedStrokes.length === state.selectedIds.size;
-  const hasSelectedVistaTableGroup = state.workspaceMode === 'vista' && selectedStrokes.some(e => {
-    if (!e.groupId) return false;
-    const inf = analyzeVistaTableGroup(e.groupId, state.entities);
-    return Boolean(inf && isQuickBarSupportedTableKind(inf.kind));
-  });
+  const onlyBlocksSelected = selectedBlocks.length > 0 && selectedBlocks.length === state.selectedIds.size;
+  const onlyTextsSelected = selectedTexts.length > 0 && selectedTexts.length === state.selectedIds.size;
+  const onlyStrokesAndOthersSelected =
+    selectedStrokes.length > 0 &&
+    (selectedBlocks.length > 0 || selectedTexts.length > 0) &&
+    (selectedStrokes.length + selectedBlocks.length + selectedTexts.length) === state.selectedIds.size;
+  const onlyBlocksAndTextsSelected =
+    selectedStrokes.length === 0 &&
+    selectedBlocks.length > 0 &&
+    selectedTexts.length > 0 &&
+    (selectedBlocks.length + selectedTexts.length) === state.selectedIds.size;
+  const hasSelectedVistaTableGroup = state.workspaceMode === 'vista' && (
+    selectedStrokes.some(e => {
+      if (!e.groupId) return false;
+      const inf = analyzeVistaTableGroup(e.groupId, state.entities);
+      return Boolean(inf && isQuickBarSupportedTableKind(inf.kind));
+    }) ||
+    selectedBlocks.some(e => {
+      const gid = e.groupId || e.parentTableGroupId;
+      if (!gid) return false;
+      const inf = analyzeVistaTableGroup(gid, state.entities);
+      return Boolean(inf && isQuickBarSupportedTableKind(inf.kind));
+    }) ||
+    selectedTexts.some(e => {
+      const gid = e.groupId || e.parentTableGroupId;
+      if (!gid) return false;
+      const inf = analyzeVistaTableGroup(gid, state.entities);
+      return Boolean(inf && isQuickBarSupportedTableKind(inf.kind));
+    })
+  );
   const showStrokeQuickBar = !hasSelectedVistaTableGroup && (
     onlyStrokesSelected ||
+    onlyStrokesAndOthersSelected ||
     (state.workspaceMode !== 'vista' && selectedStrokes.length > 0)
+  );
+  const showBlockQuickBar = !showStrokeQuickBar && !hasSelectedVistaTableGroup && (
+    onlyBlocksSelected ||
+    onlyBlocksAndTextsSelected ||
+    (state.workspaceMode !== 'vista' && selectedBlocks.length > 0)
+  );
+  const showTextQuickBar = !showStrokeQuickBar && !showBlockQuickBar && !hasSelectedVistaTableGroup && (
+    onlyTextsSelected ||
+    (state.workspaceMode !== 'vista' && selectedTexts.length > 0)
   );
   if (showStrokeQuickBar) {
     const isVista = state.workspaceMode === 'vista';
@@ -3414,8 +4411,9 @@ function updateVistaTableQuickBarUI() {
         `<button type="button" id="qbDashGapUp" title="Aumentar espacio de discontinuidad en mm">+</button>`;
     }
 
-    const curOpacity = normalizeStrokeOpacity(selectedStrokes[0].opacity);
-    const mixedOpacity = selectedStrokes.some(e => normalizeStrokeOpacity(e.opacity) !== curOpacity);
+    const opacityTargets = [...selectedStrokes, ...selectedBlocks, ...selectedTexts];
+    const curOpacity = normalizeStrokeOpacity(opacityTargets[0].opacity);
+    const mixedOpacity = opacityTargets.some(e => normalizeStrokeOpacity(e.opacity) !== curOpacity);
     html +=
       `<span style="width:1px;height:18px;background:var(--border-input);margin:0 2px;"></span>` +
       `<span style="color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;">${svgOpacity} Transp.</span>` +
@@ -3545,6 +4543,105 @@ function updateVistaTableQuickBarUI() {
           if (Number.isFinite(v) && v >= 0) setSelectedArcsThickness(v, true);
         };
       }
+    }
+    return;
+  }
+  if (showBlockQuickBar) {
+    const svgOpacity = `<svg width="14" height="14" viewBox="0 0 14 14" style="display:block;flex-shrink:0;" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="2" width="5" height="5" fill="currentColor" opacity="0.85"/><rect x="7" y="7" width="5" height="5" fill="currentColor" opacity="0.85"/><rect x="7" y="2" width="5" height="5" fill="currentColor" opacity="0.25"/><rect x="2" y="7" width="5" height="5" fill="currentColor" opacity="0.25"/></svg>`;
+    let headerLabel = `Bloques (${selectedBlocks.length})`;
+    if (selectedBlocks.length === 1) {
+      const blkDef = typeof findBlockDefById === 'function' ? findBlockDefById(selectedBlocks[0].blockId) : null;
+      const bName = blkDef && blkDef.name ? String(blkDef.name).trim() : '';
+      headerLabel = bName ? `Bloque (${escapeHtml(bName)})` : 'Bloque';
+    }
+    const curOpacity = normalizeStrokeOpacity(selectedBlocks[0].opacity);
+    const mixedOpacity = selectedBlocks.some(e => normalizeStrokeOpacity(e.opacity) !== curOpacity);
+
+    bar.innerHTML =
+      `<span>${msIcon('deployed_code', 'ms-sm')} <b>${headerLabel}:</b></span>` +
+      `<span style="color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;">${svgOpacity} Transp.</span>` +
+      `<button type="button" id="qbBlockOpacityDown" title="Reducir transparencia (0, 25, 50, 75, 100%)">−</button>` +
+      `<input type="number" id="qbBlockOpacityInput" min="${MIN_STROKE_OPACITY}" max="${MAX_STROKE_OPACITY}" step="5" value="${mixedOpacity ? '' : curOpacity}" placeholder="${mixedOpacity ? 'Varios' : String(curOpacity)}" title="Transparencia / visibilidad en porcentaje (100% = normal, 0% = invisible)" style="width:52px;background:var(--bg-input);color:var(--text-strong);border:1px solid var(--border-input);border-radius:5px;padding:3px 5px;font-size:11px;text-align:center;">` +
+      `<span style="color:var(--text-muted);font-size:10.5px;">%</span>` +
+      `<button type="button" id="qbBlockOpacityUp" title="Aumentar transparencia (0, 25, 50, 75, 100%)">+</button>`;
+    bar.style.display = 'flex';
+
+    const btnOpDown = document.getElementById('qbBlockOpacityDown');
+    const btnOpUp = document.getElementById('qbBlockOpacityUp');
+    const inpOp = document.getElementById('qbBlockOpacityInput');
+    if (btnOpDown) {
+      btnOpDown.onclick = () => {
+        const base = mixedOpacity ? DEFAULT_STROKE_OPACITY : curOpacity;
+        setSelectedBlocksOpacity(stepStrokeOpacity(base, -1), true);
+      };
+    }
+    if (btnOpUp) {
+      btnOpUp.onclick = () => {
+        const base = mixedOpacity ? DEFAULT_STROKE_OPACITY : curOpacity;
+        setSelectedBlocksOpacity(stepStrokeOpacity(base, 1), true);
+      };
+    }
+    if (inpOp) {
+      inpOp.onkeydown = ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') {
+          const v = parseFloat(String(inpOp.value).replace(',', '.'));
+          if (Number.isFinite(v)) setSelectedBlocksOpacity(v, true);
+          inpOp.blur();
+        }
+      };
+      inpOp.onchange = () => {
+        const v = parseFloat(String(inpOp.value).replace(',', '.'));
+        if (Number.isFinite(v)) setSelectedBlocksOpacity(v, true);
+        else updateVistaTableQuickBarUI();
+      };
+    }
+    return;
+  }
+  if (showTextQuickBar) {
+    const svgOpacity = `<svg width="14" height="14" viewBox="0 0 14 14" style="display:block;flex-shrink:0;" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="2" width="5" height="5" fill="currentColor" opacity="0.85"/><rect x="7" y="7" width="5" height="5" fill="currentColor" opacity="0.85"/><rect x="7" y="2" width="5" height="5" fill="currentColor" opacity="0.25"/><rect x="2" y="7" width="5" height="5" fill="currentColor" opacity="0.25"/></svg>`;
+    const headerLabel = selectedTexts.length === 1 ? 'Texto' : `Textos (${selectedTexts.length})`;
+    const curOpacity = normalizeStrokeOpacity(selectedTexts[0].opacity);
+    const mixedOpacity = selectedTexts.some(e => normalizeStrokeOpacity(e.opacity) !== curOpacity);
+
+    bar.innerHTML =
+      `<span>${msIcon('text_fields', 'ms-sm')} <b>${headerLabel}:</b></span>` +
+      `<span style="color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;">${svgOpacity} Transp.</span>` +
+      `<button type="button" id="qbTextOpacityDown" title="Reducir transparencia (0, 25, 50, 75, 100%)">−</button>` +
+      `<input type="number" id="qbTextOpacityInput" min="${MIN_STROKE_OPACITY}" max="${MAX_STROKE_OPACITY}" step="5" value="${mixedOpacity ? '' : curOpacity}" placeholder="${mixedOpacity ? 'Varios' : String(curOpacity)}" title="Transparencia / visibilidad en porcentaje (100% = normal, 0% = invisible)" style="width:52px;background:var(--bg-input);color:var(--text-strong);border:1px solid var(--border-input);border-radius:5px;padding:3px 5px;font-size:11px;text-align:center;">` +
+      `<span style="color:var(--text-muted);font-size:10.5px;">%</span>` +
+      `<button type="button" id="qbTextOpacityUp" title="Aumentar transparencia (0, 25, 50, 75, 100%)">+</button>`;
+    bar.style.display = 'flex';
+
+    const btnOpDown = document.getElementById('qbTextOpacityDown');
+    const btnOpUp = document.getElementById('qbTextOpacityUp');
+    const inpOp = document.getElementById('qbTextOpacityInput');
+    if (btnOpDown) {
+      btnOpDown.onclick = () => {
+        const base = mixedOpacity ? DEFAULT_STROKE_OPACITY : curOpacity;
+        setSelectedTextsOpacity(stepStrokeOpacity(base, -1), true);
+      };
+    }
+    if (btnOpUp) {
+      btnOpUp.onclick = () => {
+        const base = mixedOpacity ? DEFAULT_STROKE_OPACITY : curOpacity;
+        setSelectedTextsOpacity(stepStrokeOpacity(base, 1), true);
+      };
+    }
+    if (inpOp) {
+      inpOp.onkeydown = ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') {
+          const v = parseFloat(String(inpOp.value).replace(',', '.'));
+          if (Number.isFinite(v)) setSelectedTextsOpacity(v, true);
+          inpOp.blur();
+        }
+      };
+      inpOp.onchange = () => {
+        const v = parseFloat(String(inpOp.value).replace(',', '.'));
+        if (Number.isFinite(v)) setSelectedTextsOpacity(v, true);
+        else updateVistaTableQuickBarUI();
+      };
     }
     return;
   }
@@ -3697,17 +4794,51 @@ function updateVistaTableQuickBarUI() {
   const curSizeVal = getPlacedVistaTableDisplaySize(activeInfo.scale || 1.0);
 
   if (activeInfo.kind === 'board') {
+    ensureBoardTableRowNecTypes(activeInfo);
+    const curNecTypeId = selRow ? getBoardRowExplicitNecCircuitType(selRow) : null;
+    const necTypeOptionsHtml = NEC_CIRCUIT_TYPES.map(t =>
+      `<option value="${t.id}"${curNecTypeId === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`
+    ).join('');
+    const necTypeControlsHtml = selRow
+      ? `<span style="width:1px; height:18px; background:var(--border-input); margin:0 2px;"></span>` +
+        `<span style="color:var(--text-muted); font-size:11px; font-weight:600;">Tipo NEC:</span>` +
+        `<select id="qbBoardCircuitType" title="Tipo de circuito interno según NEC Art. 220 (se mantiene aunque cambies la descripción)" style="background:var(--bg-input);color:var(--text-strong);border:1px solid var(--border-input);border-radius:5px;padding:3px 6px;font-size:11px;max-width:195px;">${necTypeOptionsHtml}</select>`
+      : '';
+
     bar.innerHTML = `
       <span style="color:var(--accent-light); font-weight:700;">${msIcon('bolt')} Tablero (TA)${rowBadge}:</span>
       <button type="button" class="btn-accent" id="qbAddCircuit">${msIcon('add', 'ms-sm')} Poner Circuito</button>
       <button type="button" class="btn-danger" id="qbRemoveCircuit">${msIcon('remove', 'ms-sm')} Quitar Circuito</button>
+      ${necTypeControlsHtml}
+      <span style="width:1px; height:18px; background:var(--border-input); margin:0 2px;"></span>
+      <span style="color:var(--text-muted); font-size:11px; font-weight:600;">${msIcon('calculate', 'ms-sm')} Cálculos:</span>
+      <button type="button" class="btn-accent" id="qbCalcBoardAll" title="Calcular Carga Total, Carga Demandada (NEC Art. 220), Factor de Demanda (%) y Corriente por Fase (A)">Todo</button>
+      <button type="button" id="qbCalcBoardTotalLoad" title="Sumar CARGA (W) de todos los circuitos y asignar CARGA TOTAL (kW)">Carga Total</button>
+      <button type="button" id="qbCalcBoardDemandLoad" title="Calcular CARGA DEMANDADA (kW) según NEC Art. 220 Parte III usando el tipo interno de cada circuito">Carga Demandada</button>
+      <button type="button" id="qbCalcBoardDemandFactor" title="Calcular Factor de Demanda (%) = (Carga Demandada / Carga Total) × 100">Factor Demanda</button>
+      <button type="button" id="qbCalcBoardPhaseCurrents" title="Asignar fase desde el número de circuito, calcular la corriente individual en FASE (A) (2 decimales) y sumar totales A y B">Corriente Fase</button>
       ${buildQuickBarSizeControlsHtml(curSizeVal)}
     `;
     bar.style.display = 'flex';
     const btnAdd = document.getElementById('qbAddCircuit');
     const btnRem = document.getElementById('qbRemoveCircuit');
+    const selNecType = document.getElementById('qbBoardCircuitType');
+    const btnCalcAll = document.getElementById('qbCalcBoardAll');
+    const btnCalcTotal = document.getElementById('qbCalcBoardTotalLoad');
+    const btnCalcDemandLoad = document.getElementById('qbCalcBoardDemandLoad');
+    const btnCalcDemand = document.getElementById('qbCalcBoardDemandFactor');
+    const btnCalcPhase = document.getElementById('qbCalcBoardPhaseCurrents');
     if (btnAdd) btnAdd.onclick = addCircuitRowToVistaBoardTable;
     if (btnRem) btnRem.onclick = removeCircuitRowFromVistaBoardTable;
+    if (selNecType) {
+      selNecType.onkeydown = ev => ev.stopPropagation();
+      selNecType.onchange = () => setSelectedBoardRowNecCircuitType(selNecType.value, activeInfo.groupId);
+    }
+    if (btnCalcAll) btnCalcAll.onclick = () => calculateBoardTableAll(activeInfo.groupId);
+    if (btnCalcTotal) btnCalcTotal.onclick = () => calculateBoardTableTotalLoad(activeInfo.groupId);
+    if (btnCalcDemandLoad) btnCalcDemandLoad.onclick = () => calculateBoardTableDemandLoad(activeInfo.groupId);
+    if (btnCalcDemand) btnCalcDemand.onclick = () => calculateBoardTableDemandFactor(activeInfo.groupId);
+    if (btnCalcPhase) btnCalcPhase.onclick = () => calculateBoardTablePhaseCurrents(activeInfo.groupId);
     bindQuickBarSizeEvents(activeInfo.groupId);
   } else if (activeInfo.kind === 'symbols') {
     const s = Math.max(MIN_VISTA_TABLE_SCALE, activeInfo.scale || 1.0);
@@ -3807,16 +4938,21 @@ function updateVistaTableQuickBarUI() {
       <span style="color:#c084fc; font-weight:700;">${msIcon('table_chart')} Tabla Resumen (${tabLabel}):</span>
       <button type="button" class="btn-accent" id="qbAddSummaryBoard" title="Agregar columna de tablero y mostrar columna Total">${msIcon('add', 'ms-sm')} Agregar Tablero</button>
       <button type="button" class="btn-danger" id="qbRemoveSummaryBoard" title="Quitar último tablero">${msIcon('remove', 'ms-sm')} Quitar Tablero</button>
+      <span style="width:1px; height:18px; background:var(--border-input); margin:0 2px;"></span>
+      <span style="color:var(--text-muted); font-size:11px; font-weight:600;">${msIcon('calculate', 'ms-sm')} Cálculos:</span>
+      <button type="button" class="btn-accent" id="qbCalcSummaryAll" title="Calcular y rellenar kVA, Factor de Demanda, Factor de Potencia y Caída de Voltaje de Acometida desde cada Tabla de Tablero">Todo</button>
       ${buildQuickBarSizeControlsHtml(curSizeVal)}
     `;
     bar.style.display = 'flex';
     const btnAddB = document.getElementById('qbAddSummaryBoard');
     const btnRemB = document.getElementById('qbRemoveSummaryBoard');
+    const btnCalcAll = document.getElementById('qbCalcSummaryAll');
     if (btnAddB) btnAddB.onclick = addTableroToVistaSummaryTable;
     if (btnRemB) {
       btnRemB.style.opacity = boardCount <= 1 ? '0.5' : '1';
       btnRemB.onclick = removeTableroFromVistaSummaryTable;
     }
+    if (btnCalcAll) btnCalcAll.onclick = () => calculateVistaSummaryTableAll(activeInfo.groupId);
     bindQuickBarSizeEvents(activeInfo.groupId);
   } else if (activeInfo.kind === 'cajetin') {
     bar.innerHTML = `
@@ -4930,6 +6066,7 @@ function closeInlineCellEditor(saveChanges = true) {
           ? target.symbolRawDesc
           : ((typeof target.summaryRawText === 'string') ? target.summaryRawText : target.text)));
     if (prevRaw !== nextVal) {
+      lockBoardRowNecTypeForCell(target);
       target.text = nextVal;
       if (target.isNotesTableCell || target.isNotesTableTitle || typeof target.noteRawText === 'string') {
         target.noteRawText = nextVal;
@@ -4997,29 +6134,406 @@ function jumpInlineCellEditor(delta = 1) {
   }
 }
 
-function openEditTextModal(textEnt) {
+// =========================================================================
+// VÍNCULO DINÁMICO DE CASILLAS DE TEXTO A CELDAS DE TABLAS
+// =========================================================================
+function getEntitiesListForScope(scope) {
+  const targetScope = scope === 'plano' ? 'plano' : 'vista';
+  if (state.workspaceMode === targetScope) return state.entities || [];
+  if (targetScope === 'vista') return (state.vistaScene && state.vistaScene.entities) || [];
+  return (state.planoScene && state.planoScene.entities) || [];
+}
+
+function findTableCellAtPoint(wx, wy, excludeId = null) {
+  if (!Number.isFinite(wx) || !Number.isFinite(wy)) return null;
+  for (let i = state.entities.length - 1; i >= 0; i--) {
+    const ent = state.entities[i];
+    if (!ent || ent.id === excludeId || ent.type !== 'text' || !ent.cellBox || typeof ent.cellBox.x !== 'number') continue;
+    if (typeof isEntityVisible === 'function' && !isEntityVisible(ent)) continue;
+    const cb = ent.cellBox;
+    if (wx >= cb.x && wx <= cb.x + cb.w && wy >= cb.y && wy <= cb.y + cb.h) {
+      return ent;
+    }
+  }
+  return null;
+}
+
+function buildCellLinkDescriptor(cellEnt, scope = state.workspaceMode) {
+  const resolvedScope = scope === 'plano' ? 'plano' : 'vista';
+  const list = getEntitiesListForScope(resolvedScope);
+  const link = {
+    scope: resolvedScope,
+    cellId: cellEnt.id,
+    groupId: cellEnt.groupId || null
+  };
+  if (cellEnt.boardField) link.boardField = cellEnt.boardField;
+  if (cellEnt.cajetinField) link.cajetinField = cellEnt.cajetinField;
+  if (cellEnt.summaryRowKey) link.summaryRowKey = cellEnt.summaryRowKey;
+  if (typeof cellEnt.summaryBoardIndex === 'number') link.summaryBoardIndex = cellEnt.summaryBoardIndex;
+  if (cellEnt.isSummaryTotalCol) link.isSummaryTotalCol = true;
+  if (cellEnt.isSummaryTableTitle) link.isSummaryTableTitle = true;
+  if (cellEnt.isNotesTableTitle) link.isNotesTableTitle = true;
+  if (cellEnt.isSymbolsTableTitle) link.isSymbolsTableTitle = true;
+
+  let tableLabel = 'Tabla';
+  if (cellEnt.groupId) {
+    const info = analyzeVistaTableGroup(cellEnt.groupId, list);
+    if (info) {
+      link.tableKind = info.kind;
+      const kindNames = {
+        board: 'Tabla Tablero',
+        summary: 'Tabla Resumen',
+        notes: 'Tabla Notas',
+        symbols: 'Tabla Simbología',
+        cajetin: 'Cajetín'
+      };
+      tableLabel = kindNames[info.kind] || 'Tabla';
+      if (info.kind === 'board' && Array.isArray(info.dataRows)) {
+        for (let r = 0; r < info.dataRows.length; r++) {
+          const cIdx = info.dataRows[r].cells.findIndex(c => c && c.id === cellEnt.id);
+          if (cIdx !== -1) {
+            link.boardRowIndex = r;
+            link.boardColIndex = cIdx;
+            tableLabel = `Tabla Tablero · Fila #${r + 1}`;
+            break;
+          }
+        }
+      } else if ((info.kind === 'notes' || info.kind === 'symbols') && Array.isArray(info.dataRows)) {
+        for (let r = 0; r < info.dataRows.length; r++) {
+          if (info.dataRows[r].cells.some(c => c && c.id === cellEnt.id)) {
+            link.dataRowIndex = r;
+            tableLabel = `${tableLabel} · Fila #${r + 1}`;
+            break;
+          }
+        }
+      }
+    }
+  } else if (cellEnt.cajetinField) {
+    tableLabel = 'Cajetín';
+  }
+  link.label = `${tableLabel} (${resolvedScope === 'vista' ? 'Vista' : 'Plano'})`;
+  return link;
+}
+
+function resolveLinkedCellEntity(link) {
+  if (!link || typeof link !== 'object') return null;
+  const list = getEntitiesListForScope(link.scope || 'vista');
+  if (!Array.isArray(list) || list.length === 0) return null;
+
+  // 1) Coincidencia exacta por ID de celda
+  if (link.cellId) {
+    const exact = list.find(e => e && e.id === link.cellId && e.type === 'text' && e.cellBox);
+    if (exact) return exact;
+  }
+
+  // 2) Coincidencia semántica dentro del mismo grupo (resiste reconstrucciones de Tabla Resumen, Notas, Simbología, Cajetín)
+  if (link.groupId) {
+    const groupCells = list.filter(e => e && e.type === 'text' && e.cellBox && e.groupId === link.groupId);
+    if (groupCells.length > 0) {
+      let matched = null;
+      if (link.summaryRowKey) {
+        if (link.isSummaryTotalCol) {
+          matched = groupCells.find(c => c.summaryRowKey === link.summaryRowKey && c.isSummaryTotalCol);
+        } else if (typeof link.summaryBoardIndex === 'number') {
+          matched = groupCells.find(c => c.summaryRowKey === link.summaryRowKey && c.summaryBoardIndex === link.summaryBoardIndex);
+        } else {
+          matched = groupCells.find(c => c.summaryRowKey === link.summaryRowKey && !c.isSummaryTotalCol && typeof c.summaryBoardIndex !== 'number');
+        }
+      }
+      if (!matched && link.isSummaryTableTitle) {
+        matched = groupCells.find(c => c.isSummaryTableTitle);
+      }
+      if (!matched && link.isNotesTableTitle) {
+        matched = groupCells.find(c => c.isNotesTableTitle);
+      }
+      if (!matched && link.isSymbolsTableTitle) {
+        matched = groupCells.find(c => c.isSymbolsTableTitle);
+      }
+      if (!matched && link.boardField) {
+        matched = groupCells.find(c => c.boardField === link.boardField);
+      }
+      if (!matched && link.cajetinField) {
+        matched = groupCells.find(c => c.cajetinField === link.cajetinField);
+      }
+      if (!matched && typeof link.boardRowIndex === 'number' && typeof link.boardColIndex === 'number') {
+        const info = analyzeVistaTableGroup(link.groupId, list);
+        if (info && info.kind === 'board' && info.dataRows[link.boardRowIndex]) {
+          matched = info.dataRows[link.boardRowIndex].cells[link.boardColIndex] || null;
+        }
+      }
+      if (!matched && typeof link.dataRowIndex === 'number') {
+        const info = analyzeVistaTableGroup(link.groupId, list);
+        if (info && info.dataRows && info.dataRows[link.dataRowIndex]) {
+          matched = info.dataRows[link.dataRowIndex].cells[0] || null;
+        }
+      }
+      if (matched) {
+        link.cellId = matched.id;
+        return matched;
+      }
+    }
+  }
+
+  // 3) Respaldo para campos de Cajetín si el cajetín se recreó con nuevo groupId
+  if (link.cajetinField) {
+    const cajMatch = list.find(e => e && e.type === 'text' && e.cellBox && e.cajetinField === link.cajetinField);
+    if (cajMatch) {
+      link.cellId = cajMatch.id;
+      if (cajMatch.groupId) link.groupId = cajMatch.groupId;
+      return cajMatch;
+    }
+  }
+  return null;
+}
+
+function getLinkedCellDisplayText(cellEnt, link = null) {
+  if (!cellEnt) return '';
+  let raw = (typeof cellEnt.summaryRawText === 'string')
+    ? cellEnt.summaryRawText
+    : ((typeof cellEnt.noteRawText === 'string')
+      ? cellEnt.noteRawText
+      : ((typeof cellEnt.symbolRawDesc === 'string')
+        ? cellEnt.symbolRawDesc
+        : (cellEnt.text !== undefined && cellEnt.text !== null ? String(cellEnt.text) : '')));
+  if (link && link.singleLine) {
+    raw = raw.replace(/\s*\r?\n\s*/g, ' ').trim();
+  }
+  return raw;
+}
+
+function syncAllLinkedTextEntities() {
+  const activeList = state.entities || [];
+  const inactiveList = state.workspaceMode === 'vista'
+    ? ((state.planoScene && state.planoScene.entities) || [])
+    : ((state.vistaScene && state.vistaScene.entities) || []);
+  const allLists = [activeList, inactiveList];
+  let anyChanged = false;
+
+  for (let pass = 0; pass < 3; pass++) {
+    let passChanged = false;
+    for (const list of allLists) {
+      if (!Array.isArray(list)) continue;
+      for (const ent of list) {
+        if (!ent || ent.type !== 'text' || !ent.linkedCell || typeof ent.linkedCell !== 'object') continue;
+        const srcCell = resolveLinkedCellEntity(ent.linkedCell);
+        if (!srcCell || srcCell.id === ent.id) continue;
+        const nextText = getLinkedCellDisplayText(srcCell, ent.linkedCell);
+        if (ent.text !== nextText) {
+          ent.text = nextText;
+          if (!ent.cellBox && typeof ent.alignCenterOnX === 'number' && (ent.rotation || 0) === 0) {
+            const tw = measureWorldTextWidth(ent.text, ent.font || 'Arial', ent.height || 0.12, ent.bold, ent.italic);
+            ent.x = roundCoord(ent.alignCenterOnX - tw * 0.5);
+          }
+          passChanged = true;
+          anyChanged = true;
+        }
+      }
+    }
+    if (!passChanged) break;
+  }
+  return anyChanged;
+}
+
+function refreshEditTextCellLinkUI() {
+  const linkBar = document.getElementById('editTextCellLinkBar');
+  const linkInfo = document.getElementById('editTextCellLinkInfo');
+  const pickBtn = document.getElementById('btnPickCellForEditText');
+  const contentTa = document.getElementById('inputEditTextContent');
+  const singleLineChk = document.getElementById('chkEditTextCellSingleLine');
+  const pending = state.editingTextPendingCellLink;
+
+  if (pending && typeof pending === 'object') {
+    const resolved = resolveLinkedCellEntity(pending);
+    const labelStr = pending.label || 'Celda de tabla';
+    if (linkBar) linkBar.style.display = 'flex';
+    if (singleLineChk) singleLineChk.checked = Boolean(pending.singleLine);
+    if (linkInfo) {
+      if (resolved) {
+        linkInfo.innerHTML = `${msIcon('sync', 'ms-sm')} <span>Vinculado a <b>${escapeHtml(labelStr)}</b></span>`;
+      } else {
+        linkInfo.innerHTML = `${msIcon('warning', 'ms-sm')} <span>Celda no encontrada (${escapeHtml(labelStr)})</span>`;
+      }
+    }
+    if (pickBtn) {
+      pickBtn.innerHTML = `${msIcon('table_chart', 'ms-sm')} Cambiar celda`;
+    }
+    if (contentTa) {
+      if (resolved) contentTa.value = getLinkedCellDisplayText(resolved, pending);
+      contentTa.readOnly = true;
+      contentTa.style.opacity = '0.82';
+    }
+  } else {
+    if (linkBar) linkBar.style.display = 'none';
+    if (singleLineChk) singleLineChk.checked = false;
+    if (pickBtn) {
+      pickBtn.innerHTML = `${msIcon('table_chart', 'ms-sm')} Seleccionar celda`;
+    }
+    if (contentTa) {
+      contentTa.readOnly = false;
+      contentTa.style.opacity = '1';
+    }
+  }
+}
+
+function startCellLinkPickerFromEditModal() {
+  if (!state.editingTextId) return false;
+  const contentTa = document.getElementById('inputEditTextContent');
+  const fontSel = document.getElementById('selectEditTextFont');
+  const styleSel = document.getElementById('selectEditTextStyle');
+  const hInp = document.getElementById('inputEditTextHeight');
+  const rInp = document.getElementById('inputEditTextRotation');
+
+  state.cellLinkPicker = {
+    targetTextId: state.editingTextId,
+    targetScope: state.workspaceMode,
+    prevTool: state.activeTool,
+    draftText: contentTa ? contentTa.value : '',
+    draftFont: fontSel ? fontSel.value : 'Arial',
+    draftStyle: styleSel ? styleSel.value : 'normal',
+    draftHeight: hInp ? hInp.value : '',
+    draftRotation: rInp ? rInp.value : '0',
+    prevPendingLink: state.editingTextPendingCellLink
+      ? JSON.parse(JSON.stringify(state.editingTextPendingCellLink))
+      : null
+  };
+
+  document.getElementById('modalEditText').classList.remove('open');
+  showToast('Haz clic sobre la celda de cualquier tabla (puedes cambiar entre Plano y Vista · Esc para cancelar)', 'table_chart');
+  return true;
+}
+
+function completeCellLinkPicker(pickedCell) {
+  const picker = state.cellLinkPicker;
+  if (!picker || !pickedCell || pickedCell.type !== 'text' || !pickedCell.cellBox) return false;
+  if (pickedCell.id === picker.targetTextId) {
+    showToast('No puedes vincular una casilla consigo misma', 'warning');
+    return false;
+  }
+
+  const newLink = buildCellLinkDescriptor(pickedCell, state.workspaceMode);
+  if (picker.prevPendingLink && picker.prevPendingLink.singleLine) {
+    newLink.singleLine = true;
+  }
+  const pickedValue = getLinkedCellDisplayText(pickedCell, newLink);
+  state.cellLinkPicker = null;
+
+  if (state.workspaceMode !== picker.targetScope) {
+    switchWorkspaceMode(picker.targetScope);
+  }
+  const targetEnt = state.entities.find(e => e.id === picker.targetTextId && e.type === 'text');
+  if (!targetEnt) {
+    showToast('No se encontró la casilla de texto original', 'warning');
+    return false;
+  }
+
+  openEditTextModal(targetEnt, {
+    draftFont: picker.draftFont,
+    draftStyle: picker.draftStyle,
+    draftHeight: picker.draftHeight,
+    draftRotation: picker.draftRotation,
+    draftText: pickedValue,
+    pendingLink: newLink
+  });
+  const shortVal = pickedValue.replace(/\s+/g, ' ').trim();
+  const preview = shortVal.length > 28 ? `${shortVal.slice(0, 28)}…` : (shortVal || '(vacía)');
+  showToast(`Celda vinculada: "${preview}" — pulsa "Guardar Cambios" para confirmar`, 'sync');
+  return true;
+}
+
+function cancelCellLinkPicker() {
+  const picker = state.cellLinkPicker;
+  if (!picker) return false;
+  state.cellLinkPicker = null;
+  if (state.workspaceMode !== picker.targetScope) {
+    switchWorkspaceMode(picker.targetScope);
+  }
+  const targetEnt = state.entities.find(e => e.id === picker.targetTextId && e.type === 'text');
+  if (targetEnt) {
+    openEditTextModal(targetEnt, {
+      draftFont: picker.draftFont,
+      draftStyle: picker.draftStyle,
+      draftHeight: picker.draftHeight,
+      draftRotation: picker.draftRotation,
+      draftText: picker.draftText,
+      pendingLink: picker.prevPendingLink
+    });
+  }
+  showToast('Selección de celda cancelada');
+  return true;
+}
+
+function unlinkEditTextPendingCell() {
+  state.editingTextPendingCellLink = null;
+  refreshEditTextCellLinkUI();
+  const inp = document.getElementById('inputEditTextContent');
+  if (inp) {
+    inp.focus();
+    inp.select();
+  }
+  showToast('Casilla desvinculada — ahora puedes editar el texto manualmente');
+}
+
+function openEditTextModal(textEnt, restoreDraft = null) {
   if (!textEnt) return;
   closeInlineCellEditor(true);
   const activeEnt = state.entities.find(e => e.id === textEnt.id && e.type === 'text') || textEnt;
   state.editingTextId = activeEnt.id;
-  const modalInitText = (typeof activeEnt.noteRawText === 'string')
-    ? activeEnt.noteRawText
-    : ((typeof activeEnt.symbolRawDesc === 'string')
-      ? activeEnt.symbolRawDesc
-      : ((typeof activeEnt.summaryRawText === 'string') ? activeEnt.summaryRawText : (activeEnt.text || '')));
-  document.getElementById('inputEditTextContent').value = modalInitText;
-  document.getElementById('selectEditTextFont').value = activeEnt.font && AUTOCAD_FONTS[activeEnt.font] ? activeEnt.font : 'Arial';
-  document.getElementById('inputEditTextHeight').value = activeEnt.height || (state.workspaceMode === 'vista' ? 3.5 : 0.12);
-  document.getElementById('inputEditTextRotation').value = activeEnt.rotation || 0;
+
+  if (restoreDraft && typeof restoreDraft === 'object') {
+    state.editingTextPendingCellLink = restoreDraft.pendingLink
+      ? JSON.parse(JSON.stringify(restoreDraft.pendingLink))
+      : null;
+    document.getElementById('inputEditTextContent').value = restoreDraft.draftText !== undefined ? restoreDraft.draftText : (activeEnt.text || '');
+    document.getElementById('selectEditTextFont').value = restoreDraft.draftFont && AUTOCAD_FONTS[restoreDraft.draftFont] ? restoreDraft.draftFont : 'Arial';
+    const styleSel = document.getElementById('selectEditTextStyle');
+    if (styleSel && restoreDraft.draftStyle) styleSel.value = restoreDraft.draftStyle;
+    if (restoreDraft.draftHeight !== undefined && restoreDraft.draftHeight !== '') {
+      document.getElementById('inputEditTextHeight').value = restoreDraft.draftHeight;
+    } else {
+      document.getElementById('inputEditTextHeight').value = activeEnt.height || (state.workspaceMode === 'vista' ? 3.5 : 0.12);
+    }
+    if (restoreDraft.draftRotation !== undefined && restoreDraft.draftRotation !== '') {
+      document.getElementById('inputEditTextRotation').value = restoreDraft.draftRotation;
+    } else {
+      document.getElementById('inputEditTextRotation').value = activeEnt.rotation || 0;
+    }
+  } else {
+    state.editingTextPendingCellLink = activeEnt.linkedCell
+      ? JSON.parse(JSON.stringify(activeEnt.linkedCell))
+      : null;
+    let modalInitText = (typeof activeEnt.noteRawText === 'string')
+      ? activeEnt.noteRawText
+      : ((typeof activeEnt.symbolRawDesc === 'string')
+        ? activeEnt.symbolRawDesc
+        : ((typeof activeEnt.summaryRawText === 'string') ? activeEnt.summaryRawText : (activeEnt.text || '')));
+    if (state.editingTextPendingCellLink) {
+      const resolvedSrc = resolveLinkedCellEntity(state.editingTextPendingCellLink);
+      if (resolvedSrc) modalInitText = getLinkedCellDisplayText(resolvedSrc, state.editingTextPendingCellLink);
+    }
+    document.getElementById('inputEditTextContent').value = modalInitText;
+    document.getElementById('selectEditTextFont').value = activeEnt.font && AUTOCAD_FONTS[activeEnt.font] ? activeEnt.font : 'Arial';
+    const styleSel = document.getElementById('selectEditTextStyle');
+    if (styleSel) {
+      styleSel.value = (activeEnt.bold && activeEnt.italic)
+        ? 'bold-italic'
+        : (activeEnt.bold ? 'bold' : (activeEnt.italic ? 'italic' : 'normal'));
+    }
+    document.getElementById('inputEditTextHeight').value = activeEnt.height || (state.workspaceMode === 'vista' ? 3.5 : 0.12);
+    document.getElementById('inputEditTextRotation').value = activeEnt.rotation || 0;
+  }
+
   const lblUnit = document.getElementById('labelEditTextHeightUnit');
   if (lblUnit) {
     lblUnit.textContent = `Tamaño / Altura de Letra (en ${getActiveUnitSuffix()}):`;
   }
+  refreshEditTextCellLinkUI();
   document.getElementById('modalEditText').classList.add('open');
   setTimeout(() => {
     const inp = document.getElementById('inputEditTextContent');
-    inp.focus();
-    inp.select();
+    if (inp && !inp.readOnly) {
+      inp.focus();
+      inp.select();
+    }
   }, 20);
 }
 
@@ -5027,17 +6541,38 @@ function confirmEditTextFromModal() {
   const target = state.entities.find(e => e.id === state.editingTextId && e.type === 'text');
   if (!target) {
     document.getElementById('modalEditText').classList.remove('open');
+    state.editingTextPendingCellLink = undefined;
     return;
   }
   const newTxt = document.getElementById('inputEditTextContent').value.replace(/\r\n/g, '\n');
   const newFont = document.getElementById('selectEditTextFont').value || 'Arial';
+  const editStyleFlags = typeof getTextStyleFlags === 'function' ? getTextStyleFlags('selectEditTextStyle') : { bold: false, italic: false };
   const newHeight = parseFloat(document.getElementById('inputEditTextHeight').value);
   const newRot = parseFloat(document.getElementById('inputEditTextRotation').value);
+  const pendingLink = state.editingTextPendingCellLink;
 
-  if (target.cellBox || newTxt.trim() !== '') {
-    target.text = target.cellBox ? newTxt : newTxt.trim();
+  if (pendingLink && typeof pendingLink === 'object') {
+    target.linkedCell = JSON.parse(JSON.stringify(pendingLink));
+    const resolvedSrc = resolveLinkedCellEntity(target.linkedCell);
+    if (resolvedSrc && resolvedSrc.id !== target.id) {
+      lockBoardRowNecTypeForCell(target);
+      target.text = getLinkedCellDisplayText(resolvedSrc, target.linkedCell);
+    } else {
+      lockBoardRowNecTypeForCell(target);
+      target.text = newTxt;
+    }
+  } else {
+    delete target.linkedCell;
+    if (target.cellBox || newTxt.trim() !== '') {
+      lockBoardRowNecTypeForCell(target);
+      target.text = target.cellBox ? newTxt : newTxt.trim();
+    }
   }
   target.font = newFont;
+  if (editStyleFlags.bold) target.bold = true;
+  else delete target.bold;
+  if (editStyleFlags.italic) target.italic = true;
+  else delete target.italic;
   if (!isNaN(newHeight) && newHeight > 0) {
     target.height = roundCoord(newHeight);
   }
@@ -5045,12 +6580,13 @@ function confirmEditTextFromModal() {
     target.rotation = ((newRot % 360) + 360) % 360;
   }
   if (!target.cellBox && typeof target.alignCenterOnX === 'number' && (target.rotation || 0) === 0) {
-    const tw = measureWorldTextWidth(target.text, target.font, target.height);
+    const tw = measureWorldTextWidth(target.text, target.font, target.height, target.bold, target.italic);
     target.x = roundCoord(target.alignCenterOnX - tw * 0.5);
   }
 
   document.getElementById('modalEditText').classList.remove('open');
   state.editingTextId = null;
+  state.editingTextPendingCellLink = undefined;
   if (target.isNotesTableCell || target.isNotesTableTitle || typeof target.noteRawText === 'string') {
     target.noteRawText = target.text;
     const nInfo = target.groupId ? analyzeVistaTableGroup(target.groupId, state.entities) : null;
@@ -5086,7 +6622,10 @@ function confirmEditTextFromModal() {
     }
     pushHistory();
   }
-  showToast(`🔤 Casilla de texto actualizada (${target.font}, H=${target.height}${getActiveUnitSuffix()})`);
+  showToast(target.linkedCell
+    ? `Casilla vinculada y guardada (${target.linkedCell.label || 'Celda'})`
+    : `🔤 Casilla de texto actualizada (${target.font}, H=${target.height}${getActiveUnitSuffix()})`,
+    target.linkedCell ? 'sync' : null);
 }
 
 function getCotaGroupMeta(groupId) {

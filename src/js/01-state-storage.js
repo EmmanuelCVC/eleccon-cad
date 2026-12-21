@@ -17,6 +17,7 @@ const STORAGE_KEY_ACTIVE_PROJECT_ID = 'cad_grid_studio_active_proj_id_v1';
 const STORAGE_KEY_IMAGES = 'cad_grid_studio_images_v1';
 const STORAGE_KEY_PROJECT_META = 'cad_grid_studio_project_meta_v1';
 const STORAGE_KEY_PROJECT_LAYERS = 'eleccon_cad_project_layers_v1';
+const STORAGE_KEY_CABLE_CALC_BOARDS = 'eleccon_cad_cable_calc_boards_v1';
 const STORAGE_KEY_GDRIVE_CONFIG = 'eleccon_cad_gdrive_config_v1';
 const STORAGE_KEY_GDRIVE_LINK = 'eleccon_cad_gdrive_link_v1';
 const STORAGE_KEY_LEFT_WIDTH = 'cad_grid_studio_left_width_v1';
@@ -62,13 +63,16 @@ function getAutoCADFontInfo(fontKey) {
   return AUTOCAD_FONTS[fontKey] || AUTOCAD_FONTS.Arial;
 }
 
-function getCanvasCssFont(fontKey, pxVal, bold = undefined) {
+function getCanvasCssFont(fontKey, pxVal, bold = undefined, italic = undefined) {
   const fontInfo = getAutoCADFontInfo(fontKey || 'Arial');
   let css = fontInfo.css.replace('{px}', String(pxVal));
   if (bold === true) {
     css = css.replace(/^\d+\s+/, '700 ');
   } else if (bold === false) {
     css = css.replace(/^\d+\s+/, '400 ');
+  }
+  if (italic === true) {
+    css = 'italic ' + css;
   }
   return css;
 }
@@ -381,6 +385,9 @@ const state = {
   moveBasePoint: null, // para mover o copiar selección
   scaleBasePoint: null, // para escalar selección estilo AutoCAD
   cotaHoverTarget: null, // objeto en caché bajo el cursor para herramienta Cota
+  trimPreview: null, // vista previa del segmento a recortar bajo el cursor (herramienta Recortar)
+  trimDragging: false,
+  trimDragChanged: false,
   lastMouseScreen: { x: 160, y: 160 },
   leftSidebarCollapsed: false,
   rightSidebarCollapsed: false,
@@ -422,6 +429,9 @@ const state = {
   vectorClipboard: null, // { items: [...], width, height } copiados desde Plano para pegar en Vista
   editingInlineCellId: null,
   editingInlineInitialRaw: null,
+  editingTextId: null,
+  editingTextPendingCellLink: undefined,
+  cellLinkPicker: null, // { targetTextId, targetScope, prevTool, draftFont, draftStyle, draftHeight, draftRotation, draftText, prevPendingLink }
   lastActiveTableGroupId: null,
   lastActiveTableRowY: null,
   vistaNotesCustomWidthMm: null,
@@ -1581,6 +1591,9 @@ const PLEStorage = (() => {
     fnvMixValue(st, state.vistaCajetin, 0);
     fnvMixNum(st, state.vistaCajetinDismissed ? 1 : 0);
     fnvMixValue(st, serializeProjectLayers(), 0);
+    if (typeof serializeCableCalcBoardData === 'function') {
+      fnvMixValue(st, serializeCableCalcBoardData(), 0);
+    }
     return `fp:${st.h1.toString(16)}:${st.h2.toString(16)}:${planoEntities.length}:${vistaEntities.length}`;
   }
 

@@ -184,6 +184,8 @@ function transformBlockTexts(blockRef) {
       rotation: ((t.rotation || 0) + (blockRef.rotation || 0)) % 360,
       layer: resolveBlockSubLayer(t.layer, blockRef, blk)
     };
+    if (t.bold) out.bold = true;
+    if (t.italic) out.italic = true;
     const effOp = combineOpacityPct(t.opacity, blockRef.opacity);
     if (effOp < 100) out.opacity = effOp;
     return out;
@@ -769,8 +771,61 @@ function setSelectedStrokesDashGap(newGap, recordHistory = true) {
   return changed;
 }
 
+function getSelectedBlockEntities() {
+  if (!state || !state.selectedIds || state.selectedIds.size === 0) return [];
+  return state.entities.filter(e => state.selectedIds.has(e.id) && e.type === 'blockRef');
+}
+
+function getSelectedTextEntities() {
+  if (!state || !state.selectedIds || state.selectedIds.size === 0) return [];
+  return state.entities.filter(e => state.selectedIds.has(e.id) && e.type === 'text' && !e.cellBox);
+}
+
+function setSelectedBlocksOpacity(newOpacity, recordHistory = true) {
+  const targets = [
+    ...getSelectedBlockEntities(),
+    ...getSelectedTextEntities()
+  ];
+  if (targets.length === 0) return false;
+  const op = normalizeStrokeOpacity(newOpacity);
+  let changed = false;
+  for (const ent of targets) {
+    if (normalizeStrokeOpacity(ent.opacity) !== op) {
+      ent.opacity = op;
+      changed = true;
+    }
+  }
+  if (changed && recordHistory) {
+    pushHistory();
+  }
+  if (typeof updateVistaTableQuickBarUI === 'function') updateVistaTableQuickBarUI();
+  return changed;
+}
+
+function setSelectedTextsOpacity(newOpacity, recordHistory = true) {
+  const targets = getSelectedTextEntities();
+  if (targets.length === 0) return false;
+  const op = normalizeStrokeOpacity(newOpacity);
+  let changed = false;
+  for (const ent of targets) {
+    if (normalizeStrokeOpacity(ent.opacity) !== op) {
+      ent.opacity = op;
+      changed = true;
+    }
+  }
+  if (changed && recordHistory) {
+    pushHistory();
+  }
+  if (typeof updateVistaTableQuickBarUI === 'function') updateVistaTableQuickBarUI();
+  return changed;
+}
+
 function setSelectedStrokesOpacity(newOpacity, recordHistory = true) {
-  const targets = getSelectedStyleableStrokeEntities();
+  const targets = [
+    ...getSelectedStyleableStrokeEntities(),
+    ...getSelectedBlockEntities(),
+    ...getSelectedTextEntities()
+  ];
   if (targets.length === 0) return false;
   const op = normalizeStrokeOpacity(newOpacity);
   let changed = false;
@@ -948,13 +1003,17 @@ function getAllExpandedCircles(onlySelected = false) {
   for (const ent of state.entities) {
     if (onlySelected && !state.selectedIds.has(ent.id)) continue;
     if (ent.type === 'circle') {
-      circles.push({
+      const cObj = {
         cx: ent.cx,
         cy: ent.cy,
         r: ent.r,
         layer: ent.layer || 'MUROS',
         parentId: ent.id
-      });
+      };
+      if (normalizeStrokeOpacity(ent.opacity) < 100) {
+        cObj.opacity = normalizeStrokeOpacity(ent.opacity);
+      }
+      circles.push(cObj);
     } else if (ent.type === 'wiring' && ent.points && ent.points.length >= 2) {
       const pStart = ent.points[0];
       const pEnd = ent.points[ent.points.length - 1];
@@ -978,7 +1037,7 @@ function getAllExpandedFills(onlySelected = false) {
   for (const ent of state.entities) {
     if (onlySelected && !state.selectedIds.has(ent.id)) continue;
     if (ent.type === 'fill') {
-      fills.push({
+      const fObj = {
         shape: ent.shape || 'polygon',
         points: ent.points ? ent.points.map(p => ({ x: p.x, y: p.y })) : [],
         cx: ent.cx,
@@ -986,7 +1045,11 @@ function getAllExpandedFills(onlySelected = false) {
         r: ent.r,
         layer: ent.layer || 'MUROS',
         parentId: ent.id
-      });
+      };
+      if (normalizeStrokeOpacity(ent.opacity) < 100) {
+        fObj.opacity = normalizeStrokeOpacity(ent.opacity);
+      }
+      fills.push(fObj);
     } else if (ent.type === 'arrow') {
       const ag = computeArrowGeometry(ent);
       if (ag) {
@@ -1055,9 +1118,10 @@ function getTextEntityRenderedLines(t) {
         }
       }
       const lineBold = t.boldFirstLine ? (i === 0) : t.bold;
+      const lineItalic = Boolean(t.italic);
       let lineX;
       if (cb.align === 'center') {
-        const lw = measureWorldTextWidth(lineStr, font, h, lineBold);
+        const lw = measureWorldTextWidth(lineStr, font, h, lineBold, lineItalic);
         lineX = roundCoord(cb.x + (cb.w - lw) * 0.5);
       } else {
         lineX = roundCoord(cb.x + padX);
@@ -1070,18 +1134,20 @@ function getTextEntityRenderedLines(t) {
         height: h,
         rotation: rot,
         layer,
-        bold: lineBold
+        bold: lineBold,
+        italic: lineItalic
       });
     }
     return out;
   }
 
   const lineStep = h * 1.28;
+  const lineItalic = Boolean(t.italic);
   return lines.map((lineStr, idx) => {
     const lineBold = t.boldFirstLine ? (idx === 0) : t.bold;
     let lx = t.x;
     if (typeof t.alignCenterOnX === 'number' && rot === 0) {
-      const lw = measureWorldTextWidth(lineStr, font, h, lineBold);
+      const lw = measureWorldTextWidth(lineStr, font, h, lineBold, lineItalic);
       lx = roundCoord(t.alignCenterOnX - lw * 0.5);
     }
     return {
@@ -1092,7 +1158,8 @@ function getTextEntityRenderedLines(t) {
       height: h,
       rotation: rot,
       layer,
-      bold: lineBold
+      bold: lineBold,
+      italic: lineItalic
     };
   });
 }
@@ -1103,12 +1170,15 @@ function getAllExpandedTexts(onlySelected = false) {
     if (onlySelected && !state.selectedIds.has(ent.id)) continue;
     if (ent.type === 'text') {
       const renderedLines = getTextEntityRenderedLines(ent);
+      const tOp = normalizeStrokeOpacity(ent.opacity);
       for (const rl of renderedLines) {
         if (rl.text && rl.text.trim().length > 0) {
-          texts.push({
+          const tObj = {
             ...rl,
             parentId: ent.id
-          });
+          };
+          if (tOp < 100) tObj.opacity = tOp;
+          texts.push(tObj);
         }
       }
     } else if (ent.type === 'blockRef') {
@@ -1655,5 +1725,720 @@ function computeSnappedPoint(rawWorldX, rawWorldY, basePoint = null) {
     matchedMidpoint,
     approachingMidPair
   };
+}
+
+// =========================================================================
+// MOTOR DE RECORTE ESTILO AUTOCAD (TRIM / RECORTAR SEGMENTOS)
+// =========================================================================
+function trimNormAngle(a) {
+  const TAU = Math.PI * 2;
+  return ((a % TAU) + TAU) % TAU;
+}
+
+function trimIsAngleOnArc(ang, ag, eps = 1e-4) {
+  if (!ag || ag.isCollinear) return false;
+  const sweepAbs = Math.abs(ag.sweepWorld);
+  const rel = ag.ccwWorld ? trimNormAngle(ang - ag.a1) : trimNormAngle(ag.a1 - ang);
+  return rel <= sweepAbs + eps || (Math.PI * 2 - rel) <= eps;
+}
+
+function trimArcParamOfAngle(ang, ag) {
+  const sweepAbs = Math.abs(ag.sweepWorld);
+  if (sweepAbs < 1e-9) return 0;
+  let rel = ag.ccwWorld ? trimNormAngle(ang - ag.a1) : trimNormAngle(ag.a1 - ang);
+  if (rel > Math.PI * 2 - 1e-4) rel = 0;
+  return Math.max(0, Math.min(1, rel / sweepAbs));
+}
+
+function trimDedupeSortedValues(vals, eps = 1e-4) {
+  if (!vals || vals.length === 0) return [];
+  const sorted = vals.filter(Number.isFinite).sort((a, b) => a - b);
+  const out = [];
+  for (const v of sorted) {
+    if (out.length === 0 || v - out[out.length - 1] > eps) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function trimDedupeAngles(angles, eps = 1e-3) {
+  const TAU = Math.PI * 2;
+  const norm = angles.filter(Number.isFinite).map(trimNormAngle).sort((a, b) => a - b);
+  const out = [];
+  for (const a of norm) {
+    if (out.length === 0 || a - out[out.length - 1] > eps) {
+      out.push(a);
+    }
+  }
+  if (out.length >= 2 && (TAU - out[out.length - 1] + out[0]) <= eps) {
+    out.pop();
+  }
+  return out;
+}
+
+function trimIntersectSegSeg(a, b) {
+  const rx = a.x2 - a.x1;
+  const ry = a.y2 - a.y1;
+  const sx = b.x2 - b.x1;
+  const sy = b.y2 - b.y1;
+  const rLen = Math.hypot(rx, ry);
+  const sLen = Math.hypot(sx, sy);
+  if (rLen < 1e-9 || sLen < 1e-9) return [];
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) <= 1e-9 * rLen * sLen) return [];
+  const qpx = b.x1 - a.x1;
+  const qpy = b.y1 - a.y1;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+  const eps = 1e-5;
+  if (t >= -eps && t <= 1 + eps && u >= -eps && u <= 1 + eps) {
+    const tc = Math.max(0, Math.min(1, t));
+    return [{ x: a.x1 + tc * rx, y: a.y1 + tc * ry, t: tc }];
+  }
+  return [];
+}
+
+function trimIntersectSegCircle(seg, cx, cy, r) {
+  if (!(r > 1e-9)) return [];
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  const a = dx * dx + dy * dy;
+  if (a < 1e-12) return [];
+  const fx = seg.x1 - cx;
+  const fy = seg.y1 - cy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - r * r;
+  const disc = b * b - 4 * a * c;
+  if (disc < -1e-6 * a * r * r) return [];
+  const sq = Math.sqrt(Math.max(0, disc));
+  const ts = disc <= 1e-10 * a * r * r ? [-b / (2 * a)] : [(-b - sq) / (2 * a), (-b + sq) / (2 * a)];
+  const eps = 1e-5;
+  const pts = [];
+  for (const t of ts) {
+    if (t >= -eps && t <= 1 + eps) {
+      const tc = Math.max(0, Math.min(1, t));
+      pts.push({ x: seg.x1 + tc * dx, y: seg.y1 + tc * dy, t: tc });
+    }
+  }
+  return pts;
+}
+
+function trimIntersectSegArc(seg, ag) {
+  if (!ag) return [];
+  if (ag.isCollinear) {
+    return [
+      ...trimIntersectSegSeg(seg, { x1: ag.x1, y1: ag.y1, x2: ag.mx, y2: ag.my }),
+      ...trimIntersectSegSeg(seg, { x1: ag.mx, y1: ag.my, x2: ag.x2, y2: ag.y2 })
+    ];
+  }
+  const raw = trimIntersectSegCircle(seg, ag.cx, ag.cy, ag.r);
+  return raw.filter(p => trimIsAngleOnArc(Math.atan2(p.y - ag.cy, p.x - ag.cx), ag, 2e-4));
+}
+
+function trimIntersectSegEllipse(seg, ell) {
+  const rx = Math.max(1e-7, Math.abs(ell.rx || 0));
+  const ry = Math.max(1e-7, Math.abs(ell.ry || 0));
+  const rad = ((ell.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const toUnit = (wx, wy) => {
+    const dx = wx - ell.cx;
+    const dy = wy - ell.cy;
+    return {
+      x: (dx * cos + dy * sin) / rx,
+      y: (-dx * sin + dy * cos) / ry
+    };
+  };
+  const u1 = toUnit(seg.x1, seg.y1);
+  const u2 = toUnit(seg.x2, seg.y2);
+  const hits = trimIntersectSegCircle({ x1: u1.x, y1: u1.y, x2: u2.x, y2: u2.y }, 0, 0, 1);
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  return hits.map(h => ({
+    x: seg.x1 + h.t * dx,
+    y: seg.y1 + h.t * dy,
+    t: h.t
+  }));
+}
+
+function trimIntersectCircleCircle(c1, c2) {
+  const dx = c2.cx - c1.cx;
+  const dy = c2.cy - c1.cy;
+  const d = Math.hypot(dx, dy);
+  const eps = 1e-5;
+  if (d < 1e-8) return [];
+  if (d > c1.r + c2.r + eps) return [];
+  if (d < Math.abs(c1.r - c2.r) - eps) return [];
+  const a = (c1.r * c1.r - c2.r * c2.r + d * d) / (2 * d);
+  const hSq = c1.r * c1.r - a * a;
+  const h = Math.sqrt(Math.max(0, hSq));
+  const xm = c1.cx + (a * dx) / d;
+  const ym = c1.cy + (a * dy) / d;
+  if (h < 1e-6) {
+    return [{ x: xm, y: ym }];
+  }
+  const rx = (-dy * h) / d;
+  const ry = (dx * h) / d;
+  return [
+    { x: xm + rx, y: ym + ry },
+    { x: xm - rx, y: ym - ry }
+  ];
+}
+
+function trimSampleEllipseSegments(ell, steps = 144) {
+  const rx = Math.max(1e-7, Math.abs(ell.rx || 0));
+  const ry = Math.max(1e-7, Math.abs(ell.ry || 0));
+  const rad = ((ell.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const phi = (i * Math.PI * 2) / steps;
+    const lx = rx * Math.cos(phi);
+    const ly = ry * Math.sin(phi);
+    pts.push({
+      x: ell.cx + lx * cos - ly * sin,
+      y: ell.cy + lx * sin + ly * cos
+    });
+  }
+  const segs = [];
+  for (let i = 0; i < steps; i++) {
+    segs.push({ x1: pts[i].x, y1: pts[i].y, x2: pts[i + 1].x, y2: pts[i + 1].y });
+  }
+  return segs;
+}
+
+function trimPointToEllipseAngle(wx, wy, ell) {
+  const rx = Math.max(1e-7, Math.abs(ell.rx || 0));
+  const ry = Math.max(1e-7, Math.abs(ell.ry || 0));
+  const rad = ((ell.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = wx - ell.cx;
+  const dy = wy - ell.cy;
+  const lx = (dx * cos + dy * sin) / rx;
+  const ly = (-dx * sin + dy * cos) / ry;
+  return trimNormAngle(Math.atan2(ly, lx));
+}
+
+function trimEllipsePointAtAngle(ell, phi) {
+  const rx = Math.max(1e-7, Math.abs(ell.rx || 0));
+  const ry = Math.max(1e-7, Math.abs(ell.ry || 0));
+  const rad = ((ell.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const lx = rx * Math.cos(phi);
+  const ly = ry * Math.sin(phi);
+  return {
+    x: roundCoord(ell.cx + lx * cos - ly * sin),
+    y: roundCoord(ell.cy + lx * sin + ly * cos)
+  };
+}
+
+function trimIntersectCircleEllipse(c, ell) {
+  const segs = trimSampleEllipseSegments(ell, 144);
+  const pts = [];
+  for (const s of segs) {
+    const hits = trimIntersectSegCircle(s, c.cx, c.cy, c.r);
+    for (const h of hits) pts.push({ x: h.x, y: h.y });
+  }
+  return pts;
+}
+
+function trimIntersectEllipseEllipse(e1, e2) {
+  const segs1 = trimSampleEllipseSegments(e1, 144);
+  const pts = [];
+  for (const s of segs1) {
+    const hits = trimIntersectSegEllipse(s, e2);
+    for (const h of hits) pts.push({ x: h.x, y: h.y });
+  }
+  return pts;
+}
+
+function trimBuildArcEntityFromAngles(cx, cy, r, aStart, sweepCCW, styleSrc) {
+  if (!(r > 1e-6) || !(sweepCCW > 1e-3)) return null;
+  const aMid = aStart + sweepCCW * 0.5;
+  const aEnd = aStart + sweepCCW;
+  const p1 = { x: roundCoord(cx + r * Math.cos(aStart)), y: roundCoord(cy + r * Math.sin(aStart)) };
+  const pm = { x: roundCoord(cx + r * Math.cos(aMid)), y: roundCoord(cy + r * Math.sin(aMid)) };
+  const p2 = { x: roundCoord(cx + r * Math.cos(aEnd)), y: roundCoord(cy + r * Math.sin(aEnd)) };
+  if (Math.hypot(p2.x - p1.x, p2.y - p1.y) < 1e-5 && Math.abs(sweepCCW - Math.PI * 2) > 0.1) return null;
+  const arcEnt = {
+    id: uid(),
+    type: 'arc',
+    x1: p1.x, y1: p1.y,
+    mx: pm.x, my: pm.y,
+    x2: p2.x, y2: p2.y,
+    strokeWidth: styleSrc && typeof styleSrc.strokeWidth === 'number' ? normalizeArcStrokeWidth(styleSrc.strokeWidth) : 0,
+    layer: (styleSrc && styleSrc.layer) || 'MUROS'
+  };
+  if (styleSrc && isEntityDashed(styleSrc)) {
+    arcEnt.lineStyle = 'dashed';
+    arcEnt.dashGap = normalizeDashGap(styleSrc.dashGap);
+  }
+  if (styleSrc && normalizeStrokeOpacity(styleSrc.opacity) < 100) {
+    arcEnt.opacity = normalizeStrokeOpacity(styleSrc.opacity);
+  }
+  return arcEnt;
+}
+
+function trimCopyStrokeStyle(targetEnt, srcEnt) {
+  if (!targetEnt || !srcEnt) return targetEnt;
+  if (isEntityDashed(srcEnt)) {
+    targetEnt.lineStyle = 'dashed';
+    targetEnt.dashGap = normalizeDashGap(srcEnt.dashGap);
+  }
+  if (normalizeStrokeOpacity(srcEnt.opacity) < 100) {
+    targetEnt.opacity = normalizeStrokeOpacity(srcEnt.opacity);
+  }
+  return targetEnt;
+}
+
+function isEntityProtectedVistaTable(ent) {
+  if (!ent || state.workspaceMode !== 'vista') return false;
+  const gid = ent.groupId;
+  if (!gid || typeof analyzeVistaTableGroup !== 'function') return false;
+  const inf = analyzeVistaTableGroup(gid, state.entities);
+  return Boolean(inf && typeof isQuickBarSupportedTableKind === 'function' && isQuickBarSupportedTableKind(inf.kind));
+}
+
+function collectTrimCuttingEdges(excludeId) {
+  const segs = [];
+  const circles = [];
+  const arcs = [];
+  const ellipses = [];
+
+  for (const ent of state.entities) {
+    if (!ent || ent.id === excludeId || !isEntityVisible(ent)) continue;
+    if (ent.type === 'line' || ent.type === 'arrow') {
+      segs.push({ x1: ent.x1, y1: ent.y1, x2: ent.x2, y2: ent.y2 });
+    } else if (ent.type === 'circle') {
+      circles.push({ cx: ent.cx, cy: ent.cy, r: ent.r });
+    } else if (ent.type === 'arc') {
+      const ag = computeArcGeometry(ent);
+      if (ag) {
+        if (ag.isCollinear) {
+          segs.push({ x1: ag.x1, y1: ag.y1, x2: ag.mx, y2: ag.my });
+          segs.push({ x1: ag.mx, y1: ag.my, x2: ag.x2, y2: ag.y2 });
+        } else {
+          arcs.push(ag);
+        }
+      }
+    } else if (ent.type === 'ellipse') {
+      ellipses.push({ cx: ent.cx, cy: ent.cy, rx: ent.rx, ry: ent.ry, rotation: ent.rotation || 0 });
+    } else if (ent.type === 'blockRef') {
+      for (const s of transformBlockLines(ent)) segs.push({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 });
+      for (const c of transformBlockCircles(ent)) circles.push({ cx: c.cx, cy: c.cy, r: c.r });
+      for (const el of transformBlockEllipses(ent)) ellipses.push({ cx: el.cx, cy: el.cy, rx: el.rx, ry: el.ry, rotation: el.rotation || 0 });
+    } else if (ent.type === 'imageFrame' && ent.hasBorder !== false) {
+      const x1 = ent.x, y1 = ent.y, x2 = ent.x + ent.w, y2 = ent.y + ent.h;
+      segs.push(
+        { x1, y1, x2, y2: y1 },
+        { x1: x2, y1, x2, y2 },
+        { x1: x2, y1: y2, x2: x1, y2 },
+        { x1, y1: y2, x2: x1, y2: y1 }
+      );
+    } else if (ent.type === 'wiring' && ent.points && ent.points.length >= 2) {
+      for (let i = 0; i < ent.points.length - 1; i++) {
+        segs.push({ x1: ent.points[i].x, y1: ent.points[i].y, x2: ent.points[i + 1].x, y2: ent.points[i + 1].y });
+      }
+    }
+  }
+  return { segs, circles, arcs, ellipses };
+}
+
+function findTrimmableEntityAt(wx, wy, customTolWorld = null) {
+  const tolWorld = (typeof customTolWorld === 'number' && customTolWorld > 0)
+    ? customTolWorld
+    : Math.max(1e-4, 12 / Math.max(1e-4, state.pixelsPerMeter || 70));
+  let bestEnt = null;
+  let bestDist = tolWorld;
+
+  for (let i = state.entities.length - 1; i >= 0; i--) {
+    const ent = state.entities[i];
+    if (!ent || !isEntityInteractive(ent)) continue;
+    if (ent.type !== 'line' && ent.type !== 'circle' && ent.type !== 'arc' && ent.type !== 'ellipse' && ent.type !== 'arrow') continue;
+    if (isEntityProtectedVistaTable(ent)) continue;
+
+    let d = Infinity;
+    if (ent.type === 'line' || ent.type === 'arrow') {
+      d = pointToSegmentDist(wx, wy, ent.x1, ent.y1, ent.x2, ent.y2);
+    } else if (ent.type === 'circle') {
+      d = Math.abs(Math.hypot(wx - ent.cx, wy - ent.cy) - ent.r);
+    } else if (ent.type === 'arc') {
+      d = pointToArcDist(wx, wy, ent);
+    } else if (ent.type === 'ellipse') {
+      d = pointToEllipseDist(wx, wy, ent);
+    }
+
+    if (d <= bestDist) {
+      bestDist = d;
+      bestEnt = ent;
+    }
+  }
+  return bestEnt;
+}
+
+function computeTrimPreviewAtPoint(wx, wy, customTolWorld = null) {
+  const ent = findTrimmableEntityAt(wx, wy, customTolWorld);
+  if (!ent) return null;
+
+  const edges = collectTrimCuttingEdges(ent.id);
+  const TAU = Math.PI * 2;
+
+  // 1) LÍNEA o FLECHA
+  if (ent.type === 'line' || ent.type === 'arrow') {
+    const dx = ent.x2 - ent.x1;
+    const dy = ent.y2 - ent.y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-10) return null;
+    const seg = { x1: ent.x1, y1: ent.y1, x2: ent.x2, y2: ent.y2 };
+    const tc = Math.max(0, Math.min(1, ((wx - ent.x1) * dx + (wy - ent.y1) * dy) / lenSq));
+
+    const ts = [];
+    for (const s of edges.segs) {
+      for (const h of trimIntersectSegSeg(seg, s)) ts.push(h.t);
+    }
+    for (const c of edges.circles) {
+      for (const h of trimIntersectSegCircle(seg, c.cx, c.cy, c.r)) ts.push(h.t);
+    }
+    for (const ag of edges.arcs) {
+      for (const h of trimIntersectSegArc(seg, ag)) ts.push(h.t);
+    }
+    for (const el of edges.ellipses) {
+      for (const h of trimIntersectSegEllipse(seg, el)) ts.push(h.t);
+    }
+
+    const eps = 1e-4;
+    const interior = trimDedupeSortedValues(ts.filter(t => t > eps && t < 1 - eps), 5e-4);
+    const cuts = [0, ...interior, 1];
+    let segIdx = cuts.length - 2;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      if (tc >= cuts[i] - 1e-6 && tc <= cuts[i + 1] + 1e-6) {
+        segIdx = i;
+        break;
+      }
+    }
+    const tA = cuts[segIdx];
+    const tB = cuts[segIdx + 1];
+    const ptAt = t => ({ x: roundCoord(ent.x1 + t * dx), y: roundCoord(ent.y1 + t * dy) });
+    const pA = ptAt(tA);
+    const pB = ptAt(tB);
+
+    const replacements = [];
+    if (tA > eps) {
+      const leftEnt = trimCopyStrokeStyle({
+        id: uid(),
+        type: 'line',
+        x1: ent.x1, y1: ent.y1,
+        x2: pA.x, y2: pA.y,
+        layer: ent.layer || 'MUROS'
+      }, ent);
+      replacements.push(leftEnt);
+    }
+    if (1 - tB > eps) {
+      if (ent.type === 'arrow') {
+        replacements.push({
+          id: uid(),
+          type: 'arrow',
+          x1: pB.x, y1: pB.y,
+          x2: ent.x2, y2: ent.y2,
+          headLen: ent.headLen,
+          headRatio: ent.headRatio,
+          layer: ent.layer || 'MUROS'
+        });
+      } else {
+        const rightEnt = trimCopyStrokeStyle({
+          id: uid(),
+          type: 'line',
+          x1: pB.x, y1: pB.y,
+          x2: ent.x2, y2: ent.y2,
+          layer: ent.layer || 'MUROS'
+        }, ent);
+        replacements.push(rightEnt);
+      }
+    }
+
+    const cutPoints = [];
+    if (tA > eps) cutPoints.push(pA);
+    if (1 - tB > eps) cutPoints.push(pB);
+
+    return {
+      entity: ent,
+      kind: ent.type,
+      isWholeDelete: replacements.length === 0,
+      cutPoints,
+      midMark: ptAt((tA + tB) * 0.5),
+      removedGeom: { type: 'line', x1: pA.x, y1: pA.y, x2: pB.x, y2: pB.y },
+      replacementEntities: replacements
+    };
+  }
+
+  // 2) CÍRCULO
+  if (ent.type === 'circle') {
+    const cSelf = { cx: ent.cx, cy: ent.cy, r: ent.r };
+    const rawPts = [];
+    for (const s of edges.segs) {
+      for (const h of trimIntersectSegCircle(s, ent.cx, ent.cy, ent.r)) rawPts.push(h);
+    }
+    for (const c of edges.circles) {
+      for (const h of trimIntersectCircleCircle(cSelf, c)) rawPts.push(h);
+    }
+    for (const ag of edges.arcs) {
+      for (const h of trimIntersectCircleCircle(cSelf, { cx: ag.cx, cy: ag.cy, r: ag.r })) {
+        if (trimIsAngleOnArc(Math.atan2(h.y - ag.cy, h.x - ag.cx), ag, 2e-4)) rawPts.push(h);
+      }
+    }
+    for (const el of edges.ellipses) {
+      for (const h of trimIntersectCircleEllipse(cSelf, el)) rawPts.push(h);
+    }
+
+    const cutAngles = trimDedupeAngles(rawPts.map(p => Math.atan2(p.y - ent.cy, p.x - ent.cx)), 2e-3);
+    if (cutAngles.length < 2) {
+      const aClick = trimNormAngle(Math.atan2(wy - ent.cy, wx - ent.cx));
+      return {
+        entity: ent,
+        kind: 'circle',
+        isWholeDelete: true,
+        cutPoints: [],
+        midMark: { x: ent.cx + ent.r * Math.cos(aClick), y: ent.cy + ent.r * Math.sin(aClick) },
+        removedGeom: { type: 'circle', cx: ent.cx, cy: ent.cy, r: ent.r },
+        replacementEntities: []
+      };
+    }
+
+    const aClick = trimNormAngle(Math.atan2(wy - ent.cy, wx - ent.cx));
+    let aStart = cutAngles[cutAngles.length - 1];
+    let aEnd = cutAngles[0] + TAU;
+    for (let i = 0; i < cutAngles.length - 1; i++) {
+      if (aClick >= cutAngles[i] && aClick <= cutAngles[i + 1]) {
+        aStart = cutAngles[i];
+        aEnd = cutAngles[i + 1];
+        break;
+      }
+    }
+    const remSweep = aEnd - aStart;
+    const keepStart = trimNormAngle(aEnd);
+    const keepSweep = TAU - remSweep;
+
+    const keptArc = trimBuildArcEntityFromAngles(ent.cx, ent.cy, ent.r, keepStart, keepSweep, ent);
+    const pCut1 = { x: roundCoord(ent.cx + ent.r * Math.cos(aStart)), y: roundCoord(ent.cy + ent.r * Math.sin(aStart)) };
+    const pCut2 = { x: roundCoord(ent.cx + ent.r * Math.cos(aEnd)), y: roundCoord(ent.cy + ent.r * Math.sin(aEnd)) };
+    const aMidRem = aStart + remSweep * 0.5;
+
+    return {
+      entity: ent,
+      kind: 'circle',
+      isWholeDelete: !keptArc,
+      cutPoints: [pCut1, pCut2],
+      midMark: { x: ent.cx + ent.r * Math.cos(aMidRem), y: ent.cy + ent.r * Math.sin(aMidRem) },
+      removedGeom: { type: 'arc', cx: ent.cx, cy: ent.cy, r: ent.r, aStart, sweepCCW: remSweep },
+      replacementEntities: keptArc ? [keptArc] : []
+    };
+  }
+
+  // 3) ARCO (3 puntos)
+  if (ent.type === 'arc') {
+    const ag = computeArcGeometry(ent);
+    if (!ag) return null;
+    if (ag.isCollinear) {
+      return {
+        entity: ent,
+        kind: 'arc',
+        isWholeDelete: true,
+        cutPoints: [],
+        midMark: { x: ent.mx, y: ent.my },
+        removedGeom: { type: 'line', x1: ent.x1, y1: ent.y1, x2: ent.x2, y2: ent.y2 },
+        replacementEntities: []
+      };
+    }
+    const cSelf = { cx: ag.cx, cy: ag.cy, r: ag.r };
+    const rawPts = [];
+    for (const s of edges.segs) {
+      for (const h of trimIntersectSegArc(s, ag)) rawPts.push(h);
+    }
+    for (const c of edges.circles) {
+      for (const h of trimIntersectCircleCircle(cSelf, c)) {
+        if (trimIsAngleOnArc(Math.atan2(h.y - ag.cy, h.x - ag.cx), ag, 2e-4)) rawPts.push(h);
+      }
+    }
+    for (const ag2 of edges.arcs) {
+      for (const h of trimIntersectCircleCircle(cSelf, { cx: ag2.cx, cy: ag2.cy, r: ag2.r })) {
+        if (
+          trimIsAngleOnArc(Math.atan2(h.y - ag.cy, h.x - ag.cx), ag, 2e-4) &&
+          trimIsAngleOnArc(Math.atan2(h.y - ag2.cy, h.x - ag2.cx), ag2, 2e-4)
+        ) {
+          rawPts.push(h);
+        }
+      }
+    }
+    for (const el of edges.ellipses) {
+      for (const h of trimIntersectCircleEllipse(cSelf, el)) {
+        if (trimIsAngleOnArc(Math.atan2(h.y - ag.cy, h.x - ag.cx), ag, 2e-4)) rawPts.push(h);
+      }
+    }
+
+    const eps = 1e-3;
+    const us = rawPts.map(p => trimArcParamOfAngle(Math.atan2(p.y - ag.cy, p.x - ag.cx), ag));
+    const interior = trimDedupeSortedValues(us.filter(u => u > eps && u < 1 - eps), 2e-3);
+    const cuts = [0, ...interior, 1];
+    const uc = trimArcParamOfAngle(Math.atan2(wy - ag.cy, wx - ag.cx), ag);
+    let segIdx = cuts.length - 2;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      if (uc >= cuts[i] - 1e-6 && uc <= cuts[i + 1] + 1e-6) {
+        segIdx = i;
+        break;
+      }
+    }
+    const uA = cuts[segIdx];
+    const uB = cuts[segIdx + 1];
+    const angAt = u => ag.a1 + ag.sweepWorld * u;
+    const ptAt = u => {
+      const a = angAt(u);
+      return { x: roundCoord(ag.cx + ag.r * Math.cos(a)), y: roundCoord(ag.cy + ag.r * Math.sin(a)) };
+    };
+
+    const makeSubArc = (u0, u1) => {
+      if (u1 - u0 <= eps) return null;
+      const a0 = angAt(u0);
+      const a1 = angAt(u1);
+      const sweepSigned = ag.sweepWorld * (u1 - u0);
+      const startCCW = sweepSigned >= 0 ? trimNormAngle(a0) : trimNormAngle(a1);
+      return trimBuildArcEntityFromAngles(ag.cx, ag.cy, ag.r, startCCW, Math.abs(sweepSigned), ent);
+    };
+
+    const replacements = [];
+    if (uA > eps) {
+      const aLeft = makeSubArc(0, uA);
+      if (aLeft) replacements.push(aLeft);
+    }
+    if (1 - uB > eps) {
+      const aRight = makeSubArc(uB, 1);
+      if (aRight) replacements.push(aRight);
+    }
+
+    const cutPoints = [];
+    if (uA > eps) cutPoints.push(ptAt(uA));
+    if (1 - uB > eps) cutPoints.push(ptAt(uB));
+
+    const remAngA = angAt(uA);
+    const remAngB = angAt(uB);
+    const remSigned = ag.sweepWorld * (uB - uA);
+    const remStartCCW = remSigned >= 0 ? trimNormAngle(remAngA) : trimNormAngle(remAngB);
+
+    return {
+      entity: ent,
+      kind: 'arc',
+      isWholeDelete: replacements.length === 0,
+      cutPoints,
+      midMark: ptAt((uA + uB) * 0.5),
+      removedGeom: { type: 'arc', cx: ag.cx, cy: ag.cy, r: ag.r, aStart: remStartCCW, sweepCCW: Math.abs(remSigned) },
+      replacementEntities: replacements
+    };
+  }
+
+  // 4) ELIPSE
+  if (ent.type === 'ellipse') {
+    const rawPts = [];
+    for (const s of edges.segs) {
+      for (const h of trimIntersectSegEllipse(s, ent)) rawPts.push(h);
+    }
+    for (const c of edges.circles) {
+      for (const h of trimIntersectCircleEllipse(c, ent)) rawPts.push(h);
+    }
+    for (const ag of edges.arcs) {
+      for (const h of trimIntersectCircleEllipse({ cx: ag.cx, cy: ag.cy, r: ag.r }, ent)) {
+        if (trimIsAngleOnArc(Math.atan2(h.y - ag.cy, h.x - ag.cx), ag, 2e-4)) rawPts.push(h);
+      }
+    }
+    for (const el2 of edges.ellipses) {
+      for (const h of trimIntersectEllipseEllipse(ent, el2)) rawPts.push(h);
+    }
+
+    const cutPhis = trimDedupeAngles(rawPts.map(p => trimPointToEllipseAngle(p.x, p.y, ent)), 4e-3);
+    const phiClick = trimPointToEllipseAngle(wx, wy, ent);
+    if (cutPhis.length < 2) {
+      const fullPts = [];
+      for (let i = 0; i <= 72; i++) fullPts.push(trimEllipsePointAtAngle(ent, (i * TAU) / 72));
+      return {
+        entity: ent,
+        kind: 'ellipse',
+        isWholeDelete: true,
+        cutPoints: [],
+        midMark: trimEllipsePointAtAngle(ent, phiClick),
+        removedGeom: { type: 'polyline', points: fullPts },
+        replacementEntities: []
+      };
+    }
+
+    let pStart = cutPhis[cutPhis.length - 1];
+    let pEnd = cutPhis[0] + TAU;
+    for (let i = 0; i < cutPhis.length - 1; i++) {
+      if (phiClick >= cutPhis[i] && phiClick <= cutPhis[i + 1]) {
+        pStart = cutPhis[i];
+        pEnd = cutPhis[i + 1];
+        break;
+      }
+    }
+    const remSpan = pEnd - pStart;
+    const keepStart = pEnd;
+    const keepSpan = TAU - remSpan;
+
+    const remSteps = Math.max(8, Math.ceil((remSpan / TAU) * 72));
+    const remPts = [];
+    for (let i = 0; i <= remSteps; i++) {
+      remPts.push(trimEllipsePointAtAngle(ent, pStart + (remSpan * i) / remSteps));
+    }
+
+    const replacements = [];
+    if (keepSpan > 0.02) {
+      const keepSteps = Math.max(6, Math.ceil((keepSpan / TAU) * 72));
+      let prevPt = trimEllipsePointAtAngle(ent, keepStart);
+      for (let i = 1; i <= keepSteps; i++) {
+        const nextPt = trimEllipsePointAtAngle(ent, keepStart + (keepSpan * i) / keepSteps);
+        if (Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y) > 1e-5) {
+          replacements.push(trimCopyStrokeStyle({
+            id: uid(),
+            type: 'line',
+            x1: prevPt.x, y1: prevPt.y,
+            x2: nextPt.x, y2: nextPt.y,
+            layer: ent.layer || 'MUROS'
+          }, ent));
+        }
+        prevPt = nextPt;
+      }
+    }
+
+    return {
+      entity: ent,
+      kind: 'ellipse',
+      isWholeDelete: replacements.length === 0,
+      cutPoints: [trimEllipsePointAtAngle(ent, pStart), trimEllipsePointAtAngle(ent, pEnd)],
+      midMark: trimEllipsePointAtAngle(ent, pStart + remSpan * 0.5),
+      removedGeom: { type: 'polyline', points: remPts },
+      replacementEntities: replacements
+    };
+  }
+
+  return null;
+}
+
+function executeTrimAtPoint(wx, wy, { recordHistory = true, customTolWorld = null } = {}) {
+  const preview = computeTrimPreviewAtPoint(wx, wy, customTolWorld);
+  if (!preview || !preview.entity) return null;
+  const idx = state.entities.findIndex(e => e && e.id === preview.entity.id);
+  if (idx < 0) return null;
+
+  state.selectedIds.delete(preview.entity.id);
+  state.entities.splice(idx, 1, ...preview.replacementEntities);
+  state.trimPreview = computeTrimPreviewAtPoint(wx, wy, customTolWorld);
+
+  if (recordHistory) {
+    pushHistory();
+  }
+  if (typeof updateVistaTableQuickBarUI === 'function') updateVistaTableQuickBarUI();
+  if (typeof updateStatusUI === 'function') updateStatusUI();
+  return preview;
 }
 

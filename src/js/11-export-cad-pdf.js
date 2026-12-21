@@ -1587,7 +1587,7 @@ function buildVistaSheetPdfData(preloadedJpegMap = null, pdfOptions = null) {
   const opts = {
     colorMode: 'bw',        // 'bw' (por defecto) | 'layer'
     grayscaleImages: false, // solo aplica en modo 'bw'
-    baseLineWidthMm: 0,     // 0 = hairline (0 w), o grosor técnico en mm
+    baseLineWidthMm: 0.10,  // grosor técnico predeterminado en mm (0 = hairline)
     includedLayerIds: null, // Set de IDs de capa, o null para usar visible && printable
     ...(pdfOptions && typeof pdfOptions === 'object' ? pdfOptions : {})
   };
@@ -1860,17 +1860,21 @@ function buildVistaSheetPdfData(preloadedJpegMap = null, pdfOptions = null) {
     const tx = (t.x * scalePt).toFixed(2);
     const ty = (t.y * scalePt).toFixed(2);
     const rad = ((t.rotation || 0) * Math.PI) / 180;
-    const cos = Math.cos(rad).toFixed(4);
-    const sin = Math.sin(rad).toFixed(4);
-    const mSin = (-Math.sin(rad)).toFixed(4);
+    const cosNum = Math.cos(rad);
+    const sinNum = Math.sin(rad);
+    const italicShear = t.italic ? 0.2126 : 0; // ~12° inclinación cursiva compatible con todas las fuentes embebidas
+    const tmA = cosNum.toFixed(4);
+    const tmB = sinNum.toFixed(4);
+    const tmC = (-sinNum + italicShear * cosNum).toFixed(4);
+    const tmD = (cosNum + italicShear * sinNum).toFixed(4);
     const encoded = encodePdfWinAnsiString(t.text);
     const useGs = alpha < 0.999;
     if (useGs) cmds.push(`q ${getPdfAlphaGsName(alpha)} gs`);
     if (fontEntry.syntheticBold) {
       const fauxStrokeW = Math.max(0.15, fontSizeNum * 0.028).toFixed(3);
-      cmds.push(`BT ${rgb} rg ${rgb} RG ${fauxStrokeW} w 2 Tr ${fontEntry.resName} ${fontSizePt} Tf ${cos} ${sin} ${mSin} ${cos} ${tx} ${ty} Tm (${encoded}) Tj 0 Tr ET`);
+      cmds.push(`BT ${rgb} rg ${rgb} RG ${fauxStrokeW} w 2 Tr ${fontEntry.resName} ${fontSizePt} Tf ${tmA} ${tmB} ${tmC} ${tmD} ${tx} ${ty} Tm (${encoded}) Tj 0 Tr ET`);
     } else {
-      cmds.push(`BT ${rgb} rg ${fontEntry.resName} ${fontSizePt} Tf ${cos} ${sin} ${mSin} ${cos} ${tx} ${ty} Tm (${encoded}) Tj ET`);
+      cmds.push(`BT ${rgb} rg ${fontEntry.resName} ${fontSizePt} Tf ${tmA} ${tmB} ${tmC} ${tmD} ${tx} ${ty} Tm (${encoded}) Tj ET`);
     }
     if (useGs) cmds.push('Q');
   }
@@ -2182,7 +2186,8 @@ function updatePdfPreflightSummaryUI() {
 function readPdfOptionsFromModal() {
   const selW = document.getElementById('selectPdfBaseLineWidth');
   const selImg = document.getElementById('selectPdfImagesMode');
-  const baseLineWidthMm = selW ? (parseFloat(selW.value) || 0) : 0;
+  const parsedW = selW ? parseFloat(selW.value) : NaN;
+  const baseLineWidthMm = Number.isFinite(parsedW) && parsedW >= 0 ? parsedW : 0.10;
   const grayscaleImages = pdfModalState.colorMode === 'bw' && selImg && selImg.value === 'grayscale';
   const includedLayerIds = getPdfModalIncludedLayerIds();
   return {

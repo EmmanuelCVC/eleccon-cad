@@ -134,12 +134,18 @@ function confirmCreateBlock() {
     return rl;
   });
 
-  const relCircles = circles.map(c => ({
-    cx: roundCoord(c.cx - pivX),
-    cy: roundCoord(c.cy - pivY),
-    r: roundCoord(c.r),
-    layer: c.layer
-  }));
+  const relCircles = circles.map(c => {
+    const rc = {
+      cx: roundCoord(c.cx - pivX),
+      cy: roundCoord(c.cy - pivY),
+      r: roundCoord(c.r),
+      layer: c.layer
+    };
+    if (normalizeStrokeOpacity(c.opacity) < 100) {
+      rc.opacity = normalizeStrokeOpacity(c.opacity);
+    }
+    return rc;
+  });
 
   const relEllipses = ellipses.map(el => {
     const re = {
@@ -161,16 +167,15 @@ function confirmCreateBlock() {
   });
 
   const relFills = fills.map(f => {
-    if (f.shape === 'circle') {
-      return {
+    const rf = f.shape === 'circle'
+      ? {
         shape: 'circle',
         cx: roundCoord(f.cx - pivX),
         cy: roundCoord(f.cy - pivY),
         r: roundCoord(f.r),
         layer: f.layer
-      };
-    } else {
-      return {
+      }
+      : {
         shape: 'polygon',
         points: (f.points || []).map(p => ({
           x: roundCoord(p.x - pivX),
@@ -178,18 +183,29 @@ function confirmCreateBlock() {
         })),
         layer: f.layer
       };
+    if (normalizeStrokeOpacity(f.opacity) < 100) {
+      rf.opacity = normalizeStrokeOpacity(f.opacity);
     }
+    return rf;
   });
 
-  const relTexts = texts.map(t => ({
-    x: roundCoord(t.x - pivX),
-    y: roundCoord(t.y - pivY),
-    text: t.text,
-    font: t.font || 'Arial',
-    height: roundCoord(t.height || (isVista ? 3.5 : 0.12)),
-    rotation: t.rotation || 0,
-    layer: t.layer
-  }));
+  const relTexts = texts.map(t => {
+    const rt = {
+      x: roundCoord(t.x - pivX),
+      y: roundCoord(t.y - pivY),
+      text: t.text,
+      font: t.font || 'Arial',
+      height: roundCoord(t.height || (isVista ? 3.5 : 0.12)),
+      rotation: t.rotation || 0,
+      layer: t.layer
+    };
+    if (t.bold) rt.bold = true;
+    if (t.italic) rt.italic = true;
+    if (normalizeStrokeOpacity(t.opacity) < 100) {
+      rt.opacity = normalizeStrokeOpacity(t.opacity);
+    }
+    return rt;
+  });
 
   const newBlock = {
     id: (isVista ? 'vblk_' : 'blk_') + Date.now().toString(36),

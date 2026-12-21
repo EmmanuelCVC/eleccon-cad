@@ -3,14 +3,18 @@
 // =========================================================================
 const cableCalcState = {
   activeTab: 'single', // 'single' | 'all'
+  activeCircuitKey: '',
+  activeFullWiringIds: new Set(),
   wiringIds: new Set(),
   boardRefIds: new Set(),
   nodeEntityIds: new Set(),
   circuitLabels: [],
   segmentsExpanded: false,
-  pickingBoard: false,
-  boardLocation: null, // { x, y, label } ubicación persistente del Tablero TA marcada en el plano
-  boardTargetPt: null, // { x, y, anchorX, anchorY, distM, label }
+  pickingBoard: false, // false | 'general' | 'circuit'
+  boardLocation: null, // { x, y, label } ubicación general del Tablero A (General)
+  circuitBoardOverrides: new Map(), // Map<circuitKey, { x, y, label, circuitLabel? }> ubicación de TA personalizada por circuito
+  circuitWiringConfigs: new Map(), // Map<circuitKey, { excludedWiringIds: string[], addedWiringIds: string[] }> tramos guardados por circuito
+  boardTargetPt: null, // { x, y, anchorX, anchorY, distM, label, source }
   options: {
     includeGround: false,
     boxExtraM: 0,
@@ -23,6 +27,100 @@ const cableCalcState = {
 
 function hasActiveCableCalcSelection() {
   return cableCalcState.wiringIds.size > 0 || cableCalcState.boardRefIds.size > 0 || cableCalcState.nodeEntityIds.size > 0;
+}
+
+function normalizeCableCalcBoardLoc(loc) {
+  if (!loc || typeof loc !== 'object') return null;
+  const x = Number(loc.x);
+  const y = Number(loc.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const out = {
+    x: roundCoord(x),
+    y: roundCoord(y),
+    label: typeof loc.label === 'string' && loc.label.trim() ? loc.label.trim() : 'Tablero TA'
+  };
+  if (typeof loc.circuitLabel === 'string' && loc.circuitLabel.trim()) {
+    out.circuitLabel = loc.circuitLabel.trim();
+  }
+  return out;
+}
+
+function normalizeCableCalcWiringConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return null;
+  const excludedWiringIds = Array.isArray(cfg.excludedWiringIds)
+    ? Array.from(new Set(cfg.excludedWiringIds.filter(id => typeof id === 'string' && id.trim()))).sort()
+    : [];
+  const addedWiringIds = Array.isArray(cfg.addedWiringIds)
+    ? Array.from(new Set(cfg.addedWiringIds.filter(id => typeof id === 'string' && id.trim()))).sort()
+    : [];
+  if (excludedWiringIds.length === 0 && addedWiringIds.length === 0) return null;
+  return { excludedWiringIds, addedWiringIds };
+}
+
+function serializeCableCalcBoardData() {
+  const boardLocation = normalizeCableCalcBoardLoc(cableCalcState.boardLocation);
+  const circuitBoardOverrides = {};
+  if (cableCalcState.circuitBoardOverrides instanceof Map) {
+    const entries = Array.from(cableCalcState.circuitBoardOverrides.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [k, v] of entries) {
+      if (!k || typeof k !== 'string') continue;
+      const norm = normalizeCableCalcBoardLoc(v);
+      if (norm) circuitBoardOverrides[k] = norm;
+    }
+  }
+  const circuitWiringConfigs = {};
+  if (cableCalcState.circuitWiringConfigs instanceof Map) {
+    const entries = Array.from(cableCalcState.circuitWiringConfigs.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [k, v] of entries) {
+      if (!k || typeof k !== 'string') continue;
+      const norm = normalizeCableCalcWiringConfig(v);
+      if (norm) circuitWiringConfigs[k] = norm;
+    }
+  }
+  return { boardLocation, circuitBoardOverrides, circuitWiringConfigs };
+}
+
+function saveCableCalcBoardDataToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY_CABLE_CALC_BOARDS, JSON.stringify(serializeCableCalcBoardData()));
+  } catch (e) { }
+  if (typeof updateDocNameUI === 'function') updateDocNameUI();
+  if (typeof PLEStorage !== 'undefined' && PLEStorage && typeof PLEStorage.scheduleSessionPersist === 'function') {
+    PLEStorage.scheduleSessionPersist();
+  }
+}
+
+function restoreCableCalcBoardData(rawData, { persist = false } = {}) {
+  const src = (rawData && typeof rawData === 'object') ? rawData : {};
+  cableCalcState.boardLocation = normalizeCableCalcBoardLoc(src.boardLocation);
+  cableCalcState.circuitBoardOverrides = new Map();
+  if (src.circuitBoardOverrides && typeof src.circuitBoardOverrides === 'object') {
+    for (const [k, v] of Object.entries(src.circuitBoardOverrides)) {
+      if (!k) continue;
+      const norm = normalizeCableCalcBoardLoc(v);
+      if (norm) cableCalcState.circuitBoardOverrides.set(k, norm);
+    }
+  }
+  cableCalcState.circuitWiringConfigs = new Map();
+  if (src.circuitWiringConfigs && typeof src.circuitWiringConfigs === 'object') {
+    for (const [k, v] of Object.entries(src.circuitWiringConfigs)) {
+      if (!k) continue;
+      const norm = normalizeCableCalcWiringConfig(v);
+      if (norm) cableCalcState.circuitWiringConfigs.set(k, norm);
+    }
+  }
+  cableCalcState.activeCircuitKey = '';
+  cableCalcState.activeFullWiringIds = new Set();
+  cableCalcState.boardTargetPt = null;
+  cableCalcState.pickingBoard = false;
+  if (hasActiveCableCalcSelection()) {
+    refreshBoardRouteForActiveComponent();
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(STORAGE_KEY_CABLE_CALC_BOARDS, JSON.stringify(serializeCableCalcBoardData()));
+    } catch (e) { }
+  }
 }
 
 function computePolylinePointsLength(pts) {
@@ -287,10 +385,13 @@ function getAllPlanoWiringCircuits() {
     if (!la && lb) return 1;
     return la.localeCompare(lb, 'es', { numeric: true });
   });
-  return components.map((comp, idx) => ({
-    ...comp,
-    displayName: comp.circuitLabels.length > 0 ? comp.circuitLabels.join(', ') : `Conjunto ${idx + 1}`
-  }));
+  return components.map((comp, idx) => {
+    const configured = applySavedWiringConfigToComponent(comp, g);
+    return {
+      ...configured,
+      displayName: configured.circuitLabels.length > 0 ? configured.circuitLabels.join(', ') : `Conjunto ${idx + 1}`
+    };
+  });
 }
 
 function syncCableCalcNodesFromWiringSet() {
@@ -415,17 +516,231 @@ function computeBoardDistanceForComponent(comp, boardLoc, graph = null) {
   };
 }
 
+function getCableCalcLegacyComponentKey(comp) {
+  if (!comp) return '';
+  const fullW = (comp === cableCalcState && cableCalcState.activeFullWiringIds && cableCalcState.activeFullWiringIds.size > 0)
+    ? cableCalcState.activeFullWiringIds
+    : (comp.fullWiringIds || comp.wiringIds || []);
+  const wIds = Array.from(fullW).sort();
+  const bIds = Array.from(comp.boardRefIds || []).sort();
+  if (wIds.length > 0 || bIds.length > 0) {
+    return `c:${[...wIds, ...bIds].join(',')}`;
+  }
+  const nIds = Array.from(comp.nodeEntityIds || []).sort();
+  if (nIds.length > 0) {
+    return `n:${nIds.join(',')}`;
+  }
+  return '';
+}
+
+function getAllCandidateKeysForComponent(comp) {
+  const keys = new Set();
+  if (!comp) return [];
+  const k1 = getCableCalcComponentKey(comp);
+  if (k1) keys.add(k1);
+  const k2 = getCableCalcLegacyComponentKey(comp);
+  if (k2) keys.add(k2);
+  // También incluir clave legacy basada en el subconjunto actual wiringIds (por si se guardó antes de estabilizar claves)
+  const curW = Array.from(comp.wiringIds || []).sort();
+  const curB = Array.from(comp.boardRefIds || []).sort();
+  if (curW.length > 0 || curB.length > 0) {
+    keys.add(`c:${[...curW, ...curB].join(',')}`);
+  }
+  if (curB.length > 0) {
+    keys.add(`ref:${curB.join(',')}`);
+  }
+  return Array.from(keys);
+}
+
+function deleteCircuitBoardOverrideForComponent(comp) {
+  if (!(cableCalcState.circuitBoardOverrides instanceof Map)) return false;
+  let removed = false;
+  for (const k of getAllCandidateKeysForComponent(comp)) {
+    if (cableCalcState.circuitBoardOverrides.delete(k)) removed = true;
+  }
+  return removed;
+}
+
+function getCableCalcComponentKey(comp) {
+  if (!comp) return '';
+  if (comp === cableCalcState && cableCalcState.activeCircuitKey) {
+    return cableCalcState.activeCircuitKey;
+  }
+  if (typeof comp.circuitKey === 'string' && comp.circuitKey) {
+    return comp.circuitKey;
+  }
+  const bIds = Array.from(comp.boardRefIds || []).sort();
+  if (bIds.length > 0) {
+    return `ref:${bIds.join(',')}`;
+  }
+  const wIds = Array.from(comp.fullWiringIds || comp.wiringIds || []).sort();
+  if (wIds.length > 0) {
+    return `grp:${wIds.join(',')}`;
+  }
+  const nIds = Array.from(comp.nodeEntityIds || []).sort();
+  if (nIds.length > 0) {
+    return `node:${nIds.join(',')}`;
+  }
+  return '';
+}
+
+function applySavedWiringConfigToComponent(rawComp, graph = null) {
+  if (!rawComp) return rawComp;
+  const g = graph || buildPlanoWiringGraph();
+  const fullWiringIds = new Set(rawComp.fullWiringIds || rawComp.wiringIds || []);
+  const circuitKey = getCableCalcComponentKey({ ...rawComp, fullWiringIds });
+  const legacyKey = getCableCalcLegacyComponentKey({ ...rawComp, fullWiringIds });
+  const cfg = (cableCalcState.circuitWiringConfigs && (
+    cableCalcState.circuitWiringConfigs.get(circuitKey) ||
+    (legacyKey ? cableCalcState.circuitWiringConfigs.get(legacyKey) : null)
+  )) || null;
+
+  const effWiringIds = new Set(fullWiringIds);
+  let hasCustomWiring = false;
+  if (cfg) {
+    if (Array.isArray(cfg.excludedWiringIds)) {
+      for (const exId of cfg.excludedWiringIds) {
+        if (effWiringIds.delete(exId)) hasCustomWiring = true;
+      }
+    }
+    if (Array.isArray(cfg.addedWiringIds)) {
+      for (const addId of cfg.addedWiringIds) {
+        const edge = g.wiringEdges.get(addId);
+        if (edge && !edge.isBoardRef && !effWiringIds.has(addId)) {
+          effWiringIds.add(addId);
+          hasCustomWiring = true;
+        }
+      }
+    }
+  }
+
+  const effNodes = new Set();
+  for (const wid of effWiringIds) {
+    const edge = g.wiringEdges.get(wid);
+    if (!edge || edge.isBoardRef) continue;
+    if (edge.nodeAEntityId) effNodes.add(edge.nodeAEntityId);
+    if (edge.nodeBEntityId) effNodes.add(edge.nodeBEntityId);
+  }
+  for (const bid of (rawComp.boardRefIds || [])) {
+    const edge = g.wiringEdges.get(bid);
+    if (edge && edge.nodeAEntityId) effNodes.add(edge.nodeAEntityId);
+  }
+  if (effNodes.size === 0 && rawComp.nodeEntityIds) {
+    for (const nid of rawComp.nodeEntityIds) {
+      if (g.targetById.has(nid)) effNodes.add(nid);
+    }
+  }
+
+  return {
+    ...rawComp,
+    circuitKey,
+    fullWiringIds,
+    wiringIds: effWiringIds,
+    nodeEntityIds: effNodes,
+    hasCustomWiring
+  };
+}
+
+function selectCableCalcComponent(rawComp, graph = null) {
+  if (!rawComp) return null;
+  const g = graph || buildPlanoWiringGraph();
+  const configured = applySavedWiringConfigToComponent(rawComp, g);
+  cableCalcState.activeCircuitKey = configured.circuitKey || '';
+  cableCalcState.activeFullWiringIds = new Set(configured.fullWiringIds || []);
+  cableCalcState.wiringIds = new Set(configured.wiringIds || []);
+  cableCalcState.boardRefIds = new Set(configured.boardRefIds || []);
+  cableCalcState.nodeEntityIds = new Set(configured.nodeEntityIds || []);
+  cableCalcState.circuitLabels = Array.isArray(configured.circuitLabels) ? [...configured.circuitLabels] : [];
+  refreshBoardRouteForActiveComponent(g);
+  return configured;
+}
+
+function persistActiveCircuitWiringConfig() {
+  const key = getCableCalcComponentKey(cableCalcState);
+  if (!key || !(cableCalcState.circuitWiringConfigs instanceof Map)) return;
+  const fullSet = cableCalcState.activeFullWiringIds instanceof Set ? cableCalcState.activeFullWiringIds : new Set();
+  const curSet = cableCalcState.wiringIds instanceof Set ? cableCalcState.wiringIds : new Set();
+  const excludedWiringIds = Array.from(fullSet).filter(id => !curSet.has(id)).sort();
+  const addedWiringIds = Array.from(curSet).filter(id => !fullSet.has(id)).sort();
+  if (excludedWiringIds.length === 0 && addedWiringIds.length === 0) {
+    cableCalcState.circuitWiringConfigs.delete(key);
+  } else {
+    cableCalcState.circuitWiringConfigs.set(key, { excludedWiringIds, addedWiringIds });
+  }
+  saveCableCalcBoardDataToStorage();
+}
+
+function restoreActiveCircuitSegments() {
+  if (cableCalcState.circuitWiringConfigs instanceof Map) {
+    for (const k of getAllCandidateKeysForComponent(cableCalcState)) {
+      cableCalcState.circuitWiringConfigs.delete(k);
+    }
+  }
+  if (cableCalcState.activeFullWiringIds && cableCalcState.activeFullWiringIds.size > 0) {
+    cableCalcState.wiringIds = new Set(cableCalcState.activeFullWiringIds);
+    syncCableCalcNodesFromWiringSet();
+  }
+  refreshBoardRouteForActiveComponent();
+  saveCableCalcBoardDataToStorage();
+  renderCableCalcPanel();
+  showToast('Tramos originales del circuito restaurados', 'sync');
+}
+
+function getCableCalcComponentBoardCode(comp) {
+  if (!comp || !Array.isArray(comp.circuitLabels) || comp.circuitLabels.length === 0) return '';
+  for (const lbl of comp.circuitLabels) {
+    const parsed = parseCircuitBoardRefLabel(lbl);
+    if (parsed && parsed.boardCode) return parsed.boardCode.toUpperCase();
+  }
+  return '';
+}
+
+function getEffectiveBoardLocationForComponent(comp) {
+  const key = getCableCalcComponentKey(comp);
+  if (cableCalcState.circuitBoardOverrides instanceof Map) {
+    for (const ck of getAllCandidateKeysForComponent(comp)) {
+      if (cableCalcState.circuitBoardOverrides.has(ck)) {
+        return {
+          location: cableCalcState.circuitBoardOverrides.get(ck),
+          source: 'circuit',
+          key: ck
+        };
+      }
+    }
+  }
+  const boardCode = getCableCalcComponentBoardCode(comp);
+  // Tablero A (General) aplica a todos los circuitos de TA y a conjuntos sin referencia asignada
+  if (cableCalcState.boardLocation && (!boardCode || boardCode === 'TA')) {
+    return {
+      location: cableCalcState.boardLocation,
+      source: 'general',
+      key
+    };
+  }
+  return { location: null, source: null, key };
+}
+
 function refreshBoardRouteForActiveComponent(graph = null) {
   const inpBoard = document.getElementById('inpCableBoardDist');
-  if (!cableCalcState.boardLocation || !hasActiveCableCalcSelection()) {
+  if (!hasActiveCableCalcSelection()) {
     cableCalcState.boardTargetPt = null;
     return null;
   }
-  const route = computeBoardDistanceForComponent(cableCalcState, cableCalcState.boardLocation, graph);
-  cableCalcState.boardTargetPt = route;
+  const eff = getEffectiveBoardLocationForComponent(cableCalcState);
+  if (!eff.location) {
+    cableCalcState.boardTargetPt = null;
+    cableCalcState.options.boardDistM = 0;
+    if (inpBoard) inpBoard.value = '0';
+    return null;
+  }
+  const route = computeBoardDistanceForComponent(cableCalcState, eff.location, graph);
   if (route) {
+    route.source = eff.source;
+    cableCalcState.boardTargetPt = route;
     cableCalcState.options.boardDistM = route.distM;
     if (inpBoard) inpBoard.value = String(route.distM);
+  } else {
+    cableCalcState.boardTargetPt = null;
   }
   return route;
 }
@@ -534,20 +849,41 @@ function setCableCalcBoardPoint(wx, wy) {
   const bx = target ? target.cx : roundCoord(wx);
   const by = target ? target.cy : roundCoord(wy);
   const boardLabel = target ? getEntityReadableName(state.entities.find(e => e.id === target.entityId)) : 'Tablero TA';
+  const loc = { x: bx, y: by, label: boardLabel };
 
-  cableCalcState.boardLocation = { x: bx, y: by, label: boardLabel };
+  const mode = cableCalcState.pickingBoard === 'general'
+    ? 'general'
+    : (hasActiveCableCalcSelection() ? 'circuit' : 'general');
   cableCalcState.pickingBoard = false;
 
-  if (hasActiveCableCalcSelection()) {
-    const route = refreshBoardRouteForActiveComponent();
-    renderCableCalcPanel();
-    if (route) {
-      showToast(`Tablero TA fijado · Tramo al objeto: ${route.distM.toFixed(2)} m (ruta ortogonal)`, 'calculate');
+  if (mode === 'circuit' && hasActiveCableCalcSelection()) {
+    deleteCircuitBoardOverrideForComponent(cableCalcState);
+    const key = getCableCalcComponentKey(cableCalcState);
+    const primaryLbl = (cableCalcState.circuitLabels && cableCalcState.circuitLabels[0]) ? String(cableCalcState.circuitLabels[0]).trim() : '';
+    const circuitLoc = primaryLbl ? { ...loc, circuitLabel: primaryLbl } : loc;
+    if (key) {
+      cableCalcState.circuitBoardOverrides.set(key, circuitLoc);
     }
-  } else {
+    const route = refreshBoardRouteForActiveComponent();
+    saveCableCalcBoardDataToStorage();
     renderCableCalcPanel();
-    showToast('Tablero TA marcado: ahora haz clic en cualquier salida o circuito para medir desde el TA', 'my_location');
+    const cLbl = primaryLbl ? ` (${primaryLbl})` : '';
+    if (route) {
+      showToast(`TA personalizado fijado para este circuito${cLbl} · Tramo al objeto: ${route.distM.toFixed(2)} m`, 'calculate');
+    } else {
+      showToast(`TA personalizado fijado para este circuito${cLbl}`, 'my_location');
+    }
+    return true;
   }
+
+  // Modo General: Tablero A (General) para todos los circuitos de TA (sin borrar los TA individuales ya personalizados)
+  cableCalcState.boardLocation = loc;
+  if (hasActiveCableCalcSelection()) {
+    refreshBoardRouteForActiveComponent();
+  }
+  saveCableCalcBoardDataToStorage();
+  renderCableCalcPanel();
+  showToast('Tablero A (General) fijado para todos los circuitos de TA', 'bolt');
   return true;
 }
 
@@ -572,6 +908,7 @@ function handleCableCalcCanvasClick(wx, wy, isAdditive = false) {
       cableCalcState.wiringIds.add(wHit.id);
     }
     syncCableCalcNodesFromWiringSet();
+    persistActiveCircuitWiringConfig();
     refreshBoardRouteForActiveComponent();
     cableCalcState.activeTab = 'single';
     renderCableCalcPanel();
@@ -588,11 +925,12 @@ function handleCableCalcCanvasClick(wx, wy, isAdditive = false) {
   if (!hasWiredOrRef) {
     // Si ya se marcó la posición del Tablero TA, permitir calcular un circuito dedicado de 1 sola salida suelta
     if (tHit && cableCalcState.boardLocation) {
-      cableCalcState.wiringIds = new Set();
-      cableCalcState.boardRefIds = new Set();
-      cableCalcState.nodeEntityIds = new Set([tHit.entityId]);
-      cableCalcState.circuitLabels = [];
-      refreshBoardRouteForActiveComponent(g);
+      selectCableCalcComponent({
+        wiringIds: new Set(),
+        boardRefIds: new Set(),
+        nodeEntityIds: new Set([tHit.entityId]),
+        circuitLabels: []
+      }, g);
       cableCalcState.activeTab = 'single';
       renderCableCalcPanel();
       const resSingle = computeCableCalcResultForComponent(cableCalcState, cableCalcState.options, g);
@@ -603,22 +941,15 @@ function handleCableCalcCanvasClick(wx, wy, isAdditive = false) {
     return false;
   }
 
-  cableCalcState.wiringIds = comp.wiringIds;
-  cableCalcState.boardRefIds = comp.boardRefIds;
-  cableCalcState.nodeEntityIds = comp.nodeEntityIds;
-  cableCalcState.circuitLabels = comp.circuitLabels;
-  if (cableCalcState.boardLocation) {
-    refreshBoardRouteForActiveComponent(g);
-  } else {
-    cableCalcState.boardTargetPt = null;
-  }
+  selectCableCalcComponent(comp, g);
   cableCalcState.activeTab = 'single';
   renderCableCalcPanel();
 
   const res = computeCableCalcResultForComponent(cableCalcState, cableCalcState.options, g);
+  const effAfter = getEffectiveBoardLocationForComponent(cableCalcState);
   const lbl = res.circuitLabel ? ` (${res.circuitLabel})` : '';
-  if (res.segmentCount === 0 && !cableCalcState.boardLocation && res.boardDistM <= 0) {
-    showToast(`Circuito de 1 salida${lbl} seleccionado · Pulsa "Marcar TA" para medir el cable desde el tablero`, 'my_location');
+  if (res.segmentCount === 0 && !effAfter.location && res.boardDistM <= 0) {
+    showToast(`Circuito de 1 salida${lbl} seleccionado · Marca "Tablero A (General)" o "Marcar TA"`, 'my_location');
   } else {
     showToast(`Circuito${lbl}: ${res.totalConduitM.toFixed(2)} m recorrido · ${res.totalCableM.toFixed(2)} m cable`, 'calculate');
   }
@@ -626,6 +957,8 @@ function handleCableCalcCanvasClick(wx, wy, isAdditive = false) {
 }
 
 function clearCableCalcSelection() {
+  cableCalcState.activeCircuitKey = '';
+  cableCalcState.activeFullWiringIds.clear();
   cableCalcState.wiringIds.clear();
   cableCalcState.boardRefIds.clear();
   cableCalcState.nodeEntityIds.clear();
@@ -644,9 +977,13 @@ function resetCableCalcOptions() {
     dropHeightM: 1.8,
     boardDistM: 0
   };
-  cableCalcState.boardLocation = null;
+  deleteCircuitBoardOverrideForComponent(cableCalcState);
+  if (!hasActiveCableCalcSelection()) {
+    cableCalcState.boardLocation = null;
+  }
   cableCalcState.boardTargetPt = null;
   cableCalcState.pickingBoard = false;
+  saveCableCalcBoardDataToStorage();
   const syncVal = (id, v, isChk = false) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -893,8 +1230,8 @@ function parseCircuitBoardRefLabel(label) {
 function parseAwgGaugeFromBoardCell(text) {
   const raw = String(text || '').replace(/\r?\n/g, ' ').trim().toUpperCase();
   if (!raw) return '';
-  // 1) Formato con '#' o 'No.' (ej. "2 # 12", "2#6 (1#8 TIERRA) - THHN", "No. 1/0 AWG")
-  const hashMatch = raw.match(/(?:#|N[O°.]\s*)\s*([0-9]+(?:\/0)?)\b/);
+  // 1) Formato con '#' o 'No.' (ej. "2 # 12", "2#6 (1#8 TIERRA) - THHN", "No. 4 AWG Cu", "No. 1/0 AWG")
+  const hashMatch = raw.match(/(?:#|N(?:[O°]\.?|\.)\s*)\s*([0-9]+(?:\/0)?)\b/);
   if (hashMatch) return hashMatch[1];
   // 2) Calibre directo al inicio (ej. "12", "6", "1/0", "250 kcmil", "12 AWG")
   const directMatch = raw.match(/^([0-9]+(?:\/0)?)\b/);
@@ -972,10 +1309,23 @@ function findVistaBoardCircuitRowData(boardCode, circuitValue) {
     const codeMatch = titleTxt.match(/\(\s*(T[A-Z0-9]+)\s*\)/i);
     const foundCode = codeMatch ? codeMatch[1].toUpperCase() : 'TA';
 
-    const fpCell = groupCells.find(c => /FACTOR DE POTENCIA/i.test(c.text || ''));
     let cosPhi = 0.95;
-    if (fpCell && fpCell.text) {
-      const fpMatch = String(fpCell.text).replace(/,/g, '.').match(/FACTOR DE POTENCIA\s*:?\s*(\d+(?:\.\d+)?)/i);
+    const fpTagged = groupCells.find(c => c.boardField === 'powerFactor');
+    const fpLabelCell = groupCells.find(c => /FACTOR DE POTENCIA/i.test(c.text || ''));
+    let fpValueCell = fpTagged || null;
+    if (!fpValueCell && fpLabelCell) {
+      const rightX = fpLabelCell.cellBox.x + fpLabelCell.cellBox.w;
+      fpValueCell = groupCells.find(c =>
+        c.id !== fpLabelCell.id &&
+        Math.abs(c.cellBox.y - fpLabelCell.cellBox.y) < Math.max(0.8, fpLabelCell.cellBox.h * 0.25) &&
+        Math.abs(c.cellBox.x - rightX) < Math.max(1.5, fpLabelCell.cellBox.w * 0.08)
+      ) || null;
+    }
+    if (fpValueCell && fpValueCell.text) {
+      const parsedFp = parseFirstNumberFromText(fpValueCell.text);
+      if (Number.isFinite(parsedFp) && parsedFp > 0 && parsedFp <= 1.0) cosPhi = parsedFp;
+    } else if (fpLabelCell && fpLabelCell.text) {
+      const fpMatch = String(fpLabelCell.text).replace(/,/g, '.').match(/FACTOR DE POTENCIA\s*:?\s*(\d+(?:\.\d+)?)/i);
       if (fpMatch) {
         const parsedFp = parseFloat(fpMatch[1]);
         if (Number.isFinite(parsedFp) && parsedFp > 0 && parsedFp <= 1.0) cosPhi = parsedFp;
@@ -1146,6 +1496,7 @@ async function applyCircuitVoltageDropToBoardTable(circuitLabel, lengthM) {
   }
 
   calc.dvCell.text = calc.dvFormatted;
+  if (typeof syncAllLinkedTextEntities === 'function') syncAllLinkedTextEntities();
 
   if (state.workspaceMode === 'vista') {
     pushHistory();
@@ -1162,6 +1513,10 @@ async function applyCircuitVoltageDropToBoardTable(circuitLabel, lengthM) {
       }
     }
     saveInactiveSceneToStorage();
+    if (typeof PLEStorage !== 'undefined' && PLEStorage && typeof PLEStorage.scheduleSessionPersist === 'function') {
+      PLEStorage.scheduleSessionPersist();
+    }
+    if (typeof updateDocNameUI === 'function') updateDocNameUI();
   }
 
   renderCableCalcPanel();
@@ -1198,14 +1553,60 @@ function renderCableCalcPanel() {
   if (singleView) singleView.style.display = cableCalcState.activeTab === 'single' ? 'flex' : 'none';
   if (allView) allView.style.display = cableCalcState.activeTab === 'all' ? 'flex' : 'none';
 
+  const activeEffBoard = getEffectiveBoardLocationForComponent(cableCalcState);
   const btnPickTA = document.getElementById('btnCablePickBoard');
+  const lblBoardDist = document.getElementById('lblCableBoardDist');
+  const btnResetCircuitTA = document.getElementById('btnCableResetCircuitBoard');
   if (btnPickTA) {
-    btnPickTA.classList.toggle('active', cableCalcState.pickingBoard);
-    btnPickTA.innerHTML = cableCalcState.pickingBoard
+    const isPickingCircuit = cableCalcState.pickingBoard === 'circuit';
+    btnPickTA.classList.toggle('active', isPickingCircuit);
+    btnPickTA.innerHTML = isPickingCircuit
+      ? `${msIcon('my_location', 'ms-sm')} Clic en TA...`
+      : (activeEffBoard.location
+        ? `${msIcon('my_location', 'ms-sm')} Cambiar TA`
+        : `${msIcon('my_location', 'ms-sm')} Marcar TA`);
+  }
+  if (lblBoardDist) {
+    if (hasActiveCableCalcSelection() && activeEffBoard.source === 'circuit') {
+      lblBoardDist.innerHTML = `Tramo al TA <span style="color:#38bdf8; font-weight:700;">(Propio del circuito)</span> (m):`;
+    } else if (hasActiveCableCalcSelection() && activeEffBoard.source === 'general') {
+      lblBoardDist.innerHTML = `Tramo al TA <span style="color:#facc15; font-weight:600;">(General)</span> (m):`;
+    } else {
+      lblBoardDist.textContent = 'Tramo adicional al Tablero TA (m):';
+    }
+  }
+  if (btnResetCircuitTA) {
+    btnResetCircuitTA.style.display = (hasActiveCableCalcSelection() && activeEffBoard.source === 'circuit' && Boolean(cableCalcState.boardLocation))
+      ? 'inline-flex'
+      : 'none';
+  }
+
+  const btnPickGeneralTA = document.getElementById('btnCablePickGeneralBoard');
+  const btnClearGeneralTA = document.getElementById('btnCableClearGeneralBoard');
+  const statusGeneralTA = document.getElementById('cableCalcGeneralBoardStatus');
+  if (btnPickGeneralTA) {
+    const isPickingGeneral = cableCalcState.pickingBoard === 'general';
+    btnPickGeneralTA.classList.toggle('active', isPickingGeneral);
+    btnPickGeneralTA.innerHTML = isPickingGeneral
       ? `${msIcon('my_location', 'ms-sm')} Clic en TA...`
       : (cableCalcState.boardLocation
         ? `${msIcon('my_location', 'ms-sm')} Cambiar TA`
         : `${msIcon('my_location', 'ms-sm')} Marcar TA`);
+  }
+  if (btnClearGeneralTA) {
+    btnClearGeneralTA.style.display = cableCalcState.boardLocation ? 'inline-flex' : 'none';
+  }
+  if (statusGeneralTA) {
+    if (cableCalcState.boardLocation) {
+      const bl = cableCalcState.boardLocation;
+      const customCount = cableCalcState.circuitBoardOverrides ? cableCalcState.circuitBoardOverrides.size : 0;
+      const customTxt = customCount > 0 ? ` · ${customCount} circuito(s) con TA propio` : '';
+      statusGeneralTA.style.color = '#facc15';
+      statusGeneralTA.textContent = `${bl.label || 'Tablero TA'} (${bl.x.toFixed(2)}, ${bl.y.toFixed(2)})${customTxt}`;
+    } else {
+      statusGeneralTA.style.color = 'var(--text-muted)';
+      statusGeneralTA.textContent = 'Sin marcar (aplica a todos los circuitos de TA)';
+    }
   }
 
   if (cableCalcState.activeTab === 'all') {
@@ -1222,21 +1623,36 @@ function renderCableCalcPanel() {
     let grandConduit = 0;
     let grandCable = 0;
     let grandSegs = 0;
+    let anyHasTA = false;
     const rowsHtml = [];
-    const hasTA = Boolean(cableCalcState.boardLocation);
+    const hasGeneralTA = Boolean(cableCalcState.boardLocation);
     const rowDvPayloads = [];
     circuits.forEach((c, idx) => {
-      const route = hasTA ? computeBoardDistanceForComponent(c, cableCalcState.boardLocation, g) : null;
+      const eff = getEffectiveBoardLocationForComponent(c);
+      const cHasTA = Boolean(eff.location);
+      if (cHasTA) anyHasTA = true;
+      const route = cHasTA ? computeBoardDistanceForComponent(c, eff.location, g) : null;
       const r = computeCableCalcResultForComponent(c, { ...cableCalcState.options, boardDistM: route ? route.distM : 0 }, g);
       grandConduit += r.totalConduitM;
       grandCable += r.totalCableM;
       grandSegs += r.segmentCount;
       const sameW = c.wiringIds.size === cableCalcState.wiringIds.size && Array.from(c.wiringIds).every(id => cableCalcState.wiringIds.has(id));
       const sameB = c.boardRefIds.size === cableCalcState.boardRefIds.size && Array.from(c.boardRefIds).every(id => cableCalcState.boardRefIds.has(id));
-      const isCurrent = (c.wiringIds.size > 0 || c.boardRefIds.size > 0) && sameW && sameB;
-      const subTxt = r.segmentCount === 0
-        ? (hasTA ? `1 salida directa · TA: ${r.boardDistM.toFixed(2)} m` : `1 salida (marca TA para medir)`)
-        : `${r.nodeCount} salidas · ${r.segmentCount} tramos${hasTA ? ` · TA: ${r.boardDistM.toFixed(1)}m` : ''}`;
+      const fullSegsCount = c.fullWiringIds ? c.fullWiringIds.size : r.segmentCount;
+      const segsLabel = c.hasCustomWiring && fullSegsCount !== r.segmentCount
+        ? `${r.segmentCount}/${fullSegsCount} tramos`
+        : `${r.segmentCount} tramos`;
+      const isCurrent = Boolean(
+        cableCalcState.activeCircuitKey && c.circuitKey
+          ? cableCalcState.activeCircuitKey === c.circuitKey
+          : ((c.wiringIds.size > 0 || c.boardRefIds.size > 0) && sameW && sameB)
+      );
+      const taTag = eff.source === 'circuit'
+        ? `<span style="color:#38bdf8; font-weight:600;">TA propio: ${r.boardDistM.toFixed(1)}m</span>`
+        : `TA: ${r.boardDistM.toFixed(1)}m`;
+      const subTxt = (r.segmentCount === 0 && !c.hasCustomWiring)
+        ? (cHasTA ? `1 salida directa · ${taTag}` : `1 salida (marca Tablero A General)`)
+        : `${r.nodeCount} salidas · ${segsLabel}${cHasTA ? ` · ${taTag}` : ''}`;
 
       const primaryLabel = (c.circuitLabels && c.circuitLabels.length > 0) ? c.circuitLabels[0] : '';
       const dvPreview = primaryLabel ? computeCircuitVoltageDropPct(primaryLabel, r.totalConduitM) : null;
@@ -1289,7 +1705,7 @@ function renderCableCalcPanel() {
         <div class="cable-calc-kpi">
           <span class="cable-calc-kpi-lbl">Total Tubería</span>
           <span class="cable-calc-kpi-val">${grandConduit.toFixed(2)} m</span>
-          <span class="cable-calc-kpi-sub">${circuits.length} circuito(s)${hasTA ? ' · con TA' : ''}</span>
+          <span class="cable-calc-kpi-sub">${circuits.length} circuito(s)${anyHasTA ? ' · con TA' : ''}</span>
         </div>
         <div class="cable-calc-kpi">
           <span class="cable-calc-kpi-lbl">Total Cable</span>
@@ -1297,7 +1713,7 @@ function renderCableCalcPanel() {
           <span class="cable-calc-kpi-sub">${cableCalcState.options.includeGround ? 'Con tierra (+1H)' : 'Según 2 / 3 líneas'}</span>
         </div>
       </div>
-      ${!hasTA ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:5px;">Tip: Usa <b>Marcar TA</b> en la pestaña anterior para sumar automáticamente el cable desde el tablero a todos los circuitos (incluidos los de 1 salida).</div>` : ''}
+      ${!hasGeneralTA ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:5px;">Tip: Pulsa <b>Marcar TA</b> arriba en <b>Tablero A (General)</b> para aplicar la ubicación del tablero a todos los circuitos de TA.</div>` : ''}
     `;
     allListEl.innerHTML = rowsHtml.join('');
     allListEl.querySelectorAll('button[data-dv-idx]').forEach(btn => {
@@ -1314,15 +1730,8 @@ function renderCableCalcPanel() {
         const idx = parseInt(rowEl.getAttribute('data-cc-idx'), 10);
         const picked = circuits[idx];
         if (!picked) return;
-        cableCalcState.wiringIds = new Set(picked.wiringIds);
-        cableCalcState.boardRefIds = new Set(picked.boardRefIds);
-        cableCalcState.nodeEntityIds = new Set(picked.nodeEntityIds);
-        cableCalcState.circuitLabels = [...picked.circuitLabels];
-        if (cableCalcState.boardLocation) {
-          refreshBoardRouteForActiveComponent(g);
-        } else {
-          cableCalcState.boardTargetPt = null;
-        }
+        cableCalcState.pickingBoard = false;
+        selectCableCalcComponent(picked, g);
         cableCalcState.activeTab = 'single';
         renderCableCalcPanel();
       });
@@ -1442,29 +1851,49 @@ function renderCableCalcPanel() {
   }
 
   if (segSec && segTitle && segList && btnToggleSegs) {
-    if (res.segmentCount === 0) {
+    const activeKeyForCfg = getCableCalcComponentKey(cableCalcState);
+    const activeWiringCfg = (activeKeyForCfg && cableCalcState.circuitWiringConfigs instanceof Map)
+      ? cableCalcState.circuitWiringConfigs.get(activeKeyForCfg)
+      : null;
+    const hasExcludedOrAdded = Boolean(activeWiringCfg && (activeWiringCfg.excludedWiringIds.length > 0 || activeWiringCfg.addedWiringIds.length > 0));
+    const fullCount = cableCalcState.activeFullWiringIds ? cableCalcState.activeFullWiringIds.size : res.segmentCount;
+
+    if (res.segmentCount === 0 && !hasExcludedOrAdded) {
       segSec.style.display = 'none';
     } else {
       segSec.style.display = 'flex';
-      segTitle.textContent = `Desglose por Tramo (${res.segmentCount})`;
+      segTitle.textContent = hasExcludedOrAdded
+        ? `Desglose por Tramo (${res.segmentCount}/${fullCount})`
+        : `Desglose por Tramo (${res.segmentCount})`;
       btnToggleSegs.textContent = cableCalcState.segmentsExpanded ? 'Ocultar' : 'Ver';
-      segList.style.display = cableCalcState.segmentsExpanded ? 'flex' : 'none';
-      if (cableCalcState.segmentsExpanded) {
-        segList.innerHTML = res.segments.map((seg, i) => `
+      segList.style.display = (cableCalcState.segmentsExpanded || (res.segmentCount === 0 && hasExcludedOrAdded)) ? 'flex' : 'none';
+      if (cableCalcState.segmentsExpanded || (res.segmentCount === 0 && hasExcludedOrAdded)) {
+        const restoreRowHtml = hasExcludedOrAdded
+          ? `<div class="cable-calc-row" style="justify-content:space-between; background:rgba(56,189,248,0.08); border-color:rgba(56,189,248,0.35);">
+               <span style="font-size:10.5px; color:#38bdf8;">Tramos personalizados (guardados en .ple)</span>
+               <button type="button" id="btnCableRestoreSegments" class="cajetin-mini-btn" style="padding:1px 6px; font-size:10px;">Restaurar todos</button>
+             </div>`
+          : '';
+        segList.innerHTML = restoreRowHtml + res.segments.map((seg, i) => `
           <div class="cable-calc-row">
             <span>Tramo #${i + 1} · <b>${seg.lengthM.toFixed(2)} m</b> (${seg.effWires}H)</span>
             <span style="display:inline-flex; align-items:center; gap:6px;">
               <span style="color:var(--accent-light); font-family:Consolas, monospace;">${seg.cableM.toFixed(2)} m</span>
-              <button type="button" class="cajetin-mini-btn" data-remove-wid="${escapeHtml(seg.id)}" title="Excluir este tramo del cálculo" style="padding:0 5px;">×</button>
+              <button type="button" class="cajetin-mini-btn" data-remove-wid="${escapeHtml(seg.id)}" title="Excluir este tramo del cálculo (se guarda en el .ple)" style="padding:0 5px;">×</button>
             </span>
           </div>
         `).join('');
+        const btnRest = document.getElementById('btnCableRestoreSegments');
+        if (btnRest) {
+          btnRest.addEventListener('click', restoreActiveCircuitSegments);
+        }
         segList.querySelectorAll('button[data-remove-wid]').forEach(btn => {
           btn.addEventListener('click', () => {
             const wid = btn.getAttribute('data-remove-wid');
             if (wid) {
               cableCalcState.wiringIds.delete(wid);
               syncCableCalcNodesFromWiringSet();
+              persistActiveCircuitWiringConfig();
               refreshBoardRouteForActiveComponent();
               renderCableCalcPanel();
             }
@@ -1477,7 +1906,8 @@ function renderCableCalcPanel() {
 
 function drawCableCalcOverlay() {
   if (state.workspaceMode !== 'plano' || state.activeTool !== 'cableCalc') return;
-  if (!hasActiveCableCalcSelection() && !cableCalcState.boardLocation && !cableCalcState.boardTargetPt) return;
+  const hasAnyOverride = cableCalcState.circuitBoardOverrides instanceof Map && cableCalcState.circuitBoardOverrides.size > 0;
+  if (!hasActiveCableCalcSelection() && !cableCalcState.boardLocation && !cableCalcState.boardTargetPt && !hasAnyOverride) return;
 
   ctx.save();
   const isLight = state.gridTheme === 'light';
@@ -1552,9 +1982,12 @@ function drawCableCalcOverlay() {
     ctx.setLineDash([]);
   }
 
-  // Marcador persistente del Tablero TA si ya fue fijado en el plano
+  // Marcador persistente del Tablero A (General) si ya fue fijado en el plano
   if (cableCalcState.boardLocation) {
     const bp = worldToScreen(cableCalcState.boardLocation.x, cableCalcState.boardLocation.y);
+    const isOverriddenNow = Boolean(cableCalcState.boardTargetPt && cableCalcState.boardTargetPt.source === 'circuit');
+    ctx.save();
+    ctx.globalAlpha = isOverriddenNow ? 0.5 : 1;
     ctx.strokeStyle = '#facc15';
     ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
     ctx.lineWidth = 2;
@@ -1563,7 +1996,7 @@ function drawCableCalcOverlay() {
     ctx.fill();
     ctx.stroke();
     ctx.font = '700 10px Consolas, monospace';
-    const bTag = 'TA';
+    const bTag = 'TA (General)';
     const bw = ctx.measureText(bTag).width + 8;
     ctx.fillStyle = 'rgba(24, 24, 24, 0.92)';
     ctx.fillRect(bp.x - bw * 0.5, bp.y - 26, bw, 14);
@@ -1572,14 +2005,72 @@ function drawCableCalcOverlay() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(bTag, bp.x, bp.y - 19);
+    ctx.restore();
+  }
+
+  // Marcadores persistentes de todos los TA (Circuito) configurados en el plano (agrupados por coordenada)
+  if (cableCalcState.circuitBoardOverrides instanceof Map && cableCalcState.circuitBoardOverrides.size > 0) {
+    const activeCustomPt = (cableCalcState.boardTargetPt && cableCalcState.boardTargetPt.source === 'circuit')
+      ? cableCalcState.boardTargetPt
+      : null;
+    const groups = new Map();
+    for (const [ck, loc] of cableCalcState.circuitBoardOverrides.entries()) {
+      if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y)) continue;
+      const posKey = `${loc.x.toFixed(3)},${loc.y.toFixed(3)}`;
+      let gEntry = groups.get(posKey);
+      if (!gEntry) {
+        gEntry = { x: loc.x, y: loc.y, labels: [], isActive: false };
+        groups.set(posKey, gEntry);
+      }
+      if (loc.circuitLabel && !gEntry.labels.includes(loc.circuitLabel)) {
+        gEntry.labels.push(loc.circuitLabel);
+      }
+      if (activeCustomPt && Math.hypot(activeCustomPt.x - loc.x, activeCustomPt.y - loc.y) < 1e-3) {
+        gEntry.isActive = true;
+      }
+    }
+    for (const gEntry of groups.values()) {
+      const cp = worldToScreen(gEntry.x, gEntry.y);
+      const overlapsGeneral = Boolean(
+        cableCalcState.boardLocation &&
+        Math.hypot(cableCalcState.boardLocation.x - gEntry.x, cableCalcState.boardLocation.y - gEntry.y) < 0.05
+      );
+      const badgeYOff = overlapsGeneral ? -42 : -26;
+      const lblSuffix = gEntry.labels.length > 0
+        ? ` · ${gEntry.labels.slice(0, 3).join(', ')}${gEntry.labels.length > 3 ? '…' : ''}`
+        : '';
+      const cTag = `TA (Circuito${lblSuffix})`;
+
+      ctx.save();
+      ctx.globalAlpha = gEntry.isActive ? 1 : 0.88;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '700 10px Consolas, monospace';
+      const cw = ctx.measureText(cTag).width + 8;
+      ctx.fillStyle = 'rgba(24, 24, 24, 0.94)';
+      ctx.fillRect(cp.x - cw * 0.5, cp.y + badgeYOff, cw, 14);
+      ctx.strokeRect(cp.x - cw * 0.5, cp.y + badgeYOff, cw, 14);
+      ctx.fillStyle = '#38bdf8';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cTag, cp.x, cp.y + badgeYOff + 7);
+      ctx.restore();
+    }
   }
 
   if (cableCalcState.boardTargetPt) {
     const bt = cableCalcState.boardTargetPt;
+    const isCustom = bt.source === 'circuit';
+    const routeCol = isCustom ? '#38bdf8' : '#facc15';
     const p1 = worldToScreen(bt.anchorX, bt.anchorY);
     const pMid = worldToScreen(bt.x, bt.anchorY);
     const p2 = worldToScreen(bt.x, bt.y);
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = routeCol;
     ctx.lineWidth = 2.2;
     ctx.setLineDash([7, 4]);
     ctx.beginPath();
@@ -1589,21 +2080,21 @@ function drawCableCalcOverlay() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = routeCol;
     ctx.beginPath();
     ctx.arc(p1.x, p1.y, 3.8, 0, Math.PI * 2);
     ctx.arc(p2.x, p2.y, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    const tag = `+${bt.distM.toFixed(2)} m al TA`;
+    const tag = `+${bt.distM.toFixed(2)} m al ${isCustom ? 'TA propio' : 'TA'}`;
     ctx.font = '700 11px Consolas, monospace';
     const tw = ctx.measureText(tag).width + 12;
     ctx.fillStyle = 'rgba(24, 24, 24, 0.94)';
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = routeCol;
     ctx.lineWidth = 1;
     ctx.fillRect(pMid.x - tw * 0.5, pMid.y - 20, tw, 18);
     ctx.strokeRect(pMid.x - tw * 0.5, pMid.y - 20, tw, 18);
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = routeCol;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(tag, pMid.x, pMid.y - 11);
@@ -1703,8 +2194,8 @@ function computeBoardWiringOrthoGeometry(target1, destPt, gap, cornerRadius = 0.
     };
   };
 
-  // Si el texto queda alineado horizontal o verticalmente con el elemento, usar línea recta ortogonal
-  if (Math.abs(dx) < 1e-3 || Math.abs(dy) < 1e-3) {
+  // Si el modo es 'direct' o el texto queda alineado horizontal/verticalmente con el elemento, usar línea recta directa
+  if (cornerOrder === 'direct' || Math.abs(dx) < 1e-3 || Math.abs(dy) < 1e-3) {
     return buildStraightBoardResult({ x: x1, y: y1 }, { x: x3, y: y3 });
   }
 
@@ -1935,6 +2426,15 @@ function getTextContent() {
 function getTextFont() {
   const el = document.getElementById('textFontSelect');
   return el && el.value ? el.value : 'Arial';
+}
+
+function getTextStyleFlags(selectElId = 'textStyleSelect') {
+  const el = document.getElementById(selectElId);
+  const val = el && el.value ? String(el.value) : 'normal';
+  return {
+    bold: val === 'bold' || val === 'bold-italic',
+    italic: val === 'italic' || val === 'bold-italic'
+  };
 }
 
 function getTextHeight() {

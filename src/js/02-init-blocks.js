@@ -472,6 +472,14 @@ function init() {
     }
   } catch (e) { }
 
+  // Restaurar ubicaciones del Tablero A (General) y TA por circuito de la sesión anterior
+  try {
+    const savedBoards = JSON.parse(localStorage.getItem(STORAGE_KEY_CABLE_CALC_BOARDS) || 'null');
+    if (savedBoards && typeof restoreCableCalcBoardData === 'function') {
+      restoreCableCalcBoardData(savedBoards, { persist: false });
+    }
+  } catch (e) { }
+
   // Restaurar nombre e ID del proyecto activo de la sesión anterior
   try {
     const savedMeta = JSON.parse(localStorage.getItem(STORAGE_KEY_PROJECT_META) || 'null');
@@ -871,6 +879,7 @@ function switchWorkspaceMode(targetMode) {
 
   resizeCanvas();
   setTool('select');
+  if (typeof syncAllLinkedTextEntities === 'function') syncAllLinkedTextEntities();
   if (targetMode === 'vista' && !state.vistaCameraFitted) {
     fitVistaPaperInView(false);
   }
@@ -909,6 +918,12 @@ function pushHistoryToSlot(slot) {
 
 function pushHistory() {
   state._userMutatedBeforeHydrate = true;
+  if (typeof syncAllLinkedTextEntities === 'function') {
+    const synced = syncAllLinkedTextEntities();
+    if (synced && typeof saveInactiveSceneToStorage === 'function') {
+      saveInactiveSceneToStorage();
+    }
+  }
   const nextHash = PLEStorage.computeEntitiesHash(state.entities);
   const curEntry = (state.historyIndex >= 0 && state.history[state.historyIndex]) ? state.history[state.historyIndex] : null;
   if (curEntry && curEntry.hash === nextHash) {
@@ -934,6 +949,7 @@ function pushHistory() {
 function finalizeUndoRedoState(label) {
   state._userMutatedBeforeHydrate = true;
   state.selectedIds.clear();
+  if (typeof syncAllLinkedTextEntities === 'function') syncAllLinkedTextEntities();
   saveSceneToStorage();
   if (state.workspaceMode === 'vista') {
     if (hasVistaCajetinOnSheet(state.entities)) {

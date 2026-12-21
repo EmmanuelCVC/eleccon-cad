@@ -459,9 +459,10 @@
           <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Orientación Catetos
             (Tab / T):</label>
           <select id="wiringCornerOrderSelect" style="width:100%; margin-bottom:6px;"
-            title="Define qué cateto sale primero del elemento 1 (también puedes pulsar Tab o T al conectar)">
+            title="Define qué cateto sale primero del elemento 1 o trazo directo (también puedes pulsar Tab o T al conectar)">
             <option value="vh" selected>Vertical → Horizontal</option>
             <option value="hv">Horizontal → Vertical</option>
+            <option value="direct">Directo (Elemento → Elemento)</option>
           </select>
         </div>
         <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Separación al Bloque
@@ -499,7 +500,14 @@
           style="width:100%; margin-bottom:6px;" />
         <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Rotación (°) [Tecla
           T]:</label>
-        <input type="number" id="textRotationInput" value="0" step="15" min="0" max="360" style="width:100%;" />
+        <input type="number" id="textRotationInput" value="0" step="15" min="0" max="360" style="width:100%; margin-bottom:6px;" />
+        <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:4px;">Estilo de Letra:</label>
+        <select id="textStyleSelect" style="width:100%;">
+          <option value="normal" selected>Normal</option>
+          <option value="bold">Negrita</option>
+          <option value="italic">Cursiva (Italic)</option>
+          <option value="bold-italic">Negrita + Cursiva</option>
+        </select>
       </div>
 
       <div>
@@ -516,6 +524,10 @@
           <button class="tool-btn" data-tool="scale" id="toolScale">
             <span><span class="material-symbols-outlined ms-icon">open_in_full</span> Escalar Selección</span> <span
               class="kbd">E</span>
+          </button>
+          <button class="tool-btn" data-tool="trim" id="toolTrim">
+            <span><span class="material-symbols-outlined ms-icon">content_cut</span> Recortar</span> <span
+              class="kbd">Q</span>
           </button>
           <button class="tool-btn" data-tool="measure" id="toolMeasure">
             <span><span class="material-symbols-outlined ms-icon">straighten</span> Medir Distancia</span> <span
@@ -668,12 +680,17 @@
               </div>
             </div>
             <div class="cable-calc-field" style="margin-top:2px;">
-              <label for="inpCableBoardDist">Tramo adicional al Tablero TA (m):</label>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                <label for="inpCableBoardDist" id="lblCableBoardDist">Tramo adicional al Tablero TA (m):</label>
+                <button type="button" id="btnCableResetCircuitBoard" class="cajetin-mini-btn"
+                  style="display:none; padding:1px 6px; font-size:10px;"
+                  title="Volver a usar el Tablero A (General) para este circuito">Usar General</button>
+              </div>
               <div style="display:flex; gap:5px; align-items:center;">
                 <input type="number" id="inpCableBoardDist" value="0" min="0" max="500" step="0.1" style="flex:1;" />
                 <button type="button" id="btnCablePickBoard" class="cajetin-mini-btn"
                   style="padding:4px 8px; font-size:11px; white-space:nowrap;"
-                  title="Haz clic en el Tablero (TA) en el plano para medir la distancia ortogonal automática">
+                  title="Cambiar o marcar la ubicación del TA únicamente para este circuito">
                   <span class="material-symbols-outlined ms-icon ms-sm">my_location</span> Marcar TA
                 </button>
               </div>
@@ -690,8 +707,29 @@
         </div>
 
         <div class="cable-calc-body" id="cableCalcAllView" style="display:none;">
+          <div class="cable-calc-section" id="cableCalcGeneralBoardBox" style="padding:7px 8px; gap:5px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <div style="display:flex; flex-direction:column; gap:1px; min-width:0; flex:1;">
+                <span style="font-size:11px; font-weight:700; color:var(--text-strong); display:inline-flex; align-items:center; gap:4px;">
+                  <span class="material-symbols-outlined ms-icon ms-sm" style="color:#facc15;">bolt</span>
+                  <span>Tablero A (General)</span>
+                </span>
+                <span id="cableCalcGeneralBoardStatus" style="font-size:10px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Sin marcar (aplica a todos los circuitos de TA)</span>
+              </div>
+              <div style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+                <button type="button" id="btnCablePickGeneralBoard" class="cajetin-mini-btn"
+                  style="padding:4px 8px; font-size:11px; white-space:nowrap;"
+                  title="Fijar la ubicación general de Tablero A (TA) para todos los circuitos de este tablero">
+                  <span class="material-symbols-outlined ms-icon ms-sm">my_location</span> Marcar TA
+                </button>
+                <button type="button" id="btnCableClearGeneralBoard" class="cajetin-mini-btn"
+                  style="display:none; padding:3px 6px; font-size:11px;"
+                  title="Quitar ubicación general de Tablero A">×</button>
+              </div>
+            </div>
+          </div>
           <div id="cableCalcAllSummary"></div>
-          <div class="cable-calc-list" id="cableCalcAllList" style="max-height:300px;"></div>
+          <div class="cable-calc-list" id="cableCalcAllList" style="max-height:265px;"></div>
         </div>
 
         <div class="cable-calc-actions">
@@ -790,7 +828,7 @@
       </button>
     </div>
     <div class="status-docname" id="statusDocName" title="Plano abierto"><span
-        class="material-symbols-outlined ms-icon ms-sm">draft</span> Sin título</div>
+        class="material-symbols-outlined ms-icon ms-sm">draft</span> Sin título (Rev. 0)</div>
     <div class="status-group">
       <span>Elementos: <span class="status-val" id="statusTotal">0</span></span>
       <span>Seleccionados: <span class="status-val" id="statusSelected">0</span></span>
@@ -1052,7 +1090,29 @@
     <div class="modal" style="width:420px;">
       <h3><span class="material-symbols-outlined ms-icon">text_fields</span> Editar Casilla de Texto</h3>
       <div class="form-row">
-        <label>Contenido del Texto (usa Enter para varias líneas):</label>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <label style="margin:0;">Contenido del Texto (usa Enter para varias líneas):</label>
+          <button type="button" id="btnPickCellForEditText"
+            title="Vincular esta casilla de texto al valor de cualquier celda de una tabla"
+            style="padding:3px 8px; font-size:11px; gap:4px; white-space:nowrap;">
+            <span class="material-symbols-outlined ms-icon ms-sm">table_chart</span> Seleccionar celda
+          </button>
+        </div>
+        <div id="editTextCellLinkBar"
+          style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:6px 8px; border-radius:5px; background:rgba(56, 189, 248, 0.10); border:1px solid rgba(56, 189, 248, 0.45); font-size:11.5px; color:var(--accent-light);">
+          <span id="editTextCellLinkInfo"
+            style="display:inline-flex; align-items:center; gap:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+          <div style="display:inline-flex; align-items:center; gap:8px; flex-shrink:0;">
+            <label title="Unir saltos de línea de la celda en una sola línea"
+              style="display:inline-flex; align-items:center; gap:4px; margin:0; font-size:11px; color:var(--text); cursor:pointer; white-space:nowrap;">
+              <input type="checkbox" id="chkEditTextCellSingleLine" style="margin:0; cursor:pointer;" /> 1 línea
+            </label>
+            <button type="button" id="btnUnlinkEditTextCell" title="Desvincular de la celda y volver a texto manual"
+              style="padding:2px 7px; font-size:11px; gap:3px; flex-shrink:0;">
+              <span class="material-symbols-outlined ms-icon ms-sm">remove</span> Desvincular
+            </button>
+          </div>
+        </div>
         <textarea id="inputEditTextContent" rows="3" placeholder="Escribe el texto..."
           style="width:100%; background:var(--bg-panel-alt); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:8px; font-family:inherit; font-size:13px; resize:vertical;"></textarea>
       </div>
@@ -1064,6 +1124,15 @@
           <option value="Simplex">Simplex (simplex.shx — Trazo Simple Rápido)</option>
           <option value="ISOCP">ISOCP (isocp.shx — Norma ISO Ingeniería)</option>
           <option value="Txt">TXT / Monotxt (txt.shx — Nativa Original AutoCAD)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Estilo de Letra:</label>
+        <select id="selectEditTextStyle">
+          <option value="normal" selected>Normal</option>
+          <option value="bold">Negrita</option>
+          <option value="italic">Cursiva (Italic)</option>
+          <option value="bold-italic">Negrita + Cursiva</option>
         </select>
       </div>
       <div class="form-row">
@@ -1171,8 +1240,8 @@
         <div class="form-row" style="margin-bottom:0;">
           <label for="selectPdfBaseLineWidth">Grosor base de línea:</label>
           <select id="selectPdfBaseLineWidth">
-            <option value="0" selected>Fino estándar (0 mm)</option>
-            <option value="0.10">0.10 mm (muy fino)</option>
+            <option value="0">Fino estándar (0 mm)</option>
+            <option value="0.10" selected>0.10 mm (muy fino · predeterminado)</option>
             <option value="0.15">0.15 mm (técnico fino)</option>
             <option value="0.20">0.20 mm (técnico medio)</option>
             <option value="0.25">0.25 mm (estándar plano)</option>

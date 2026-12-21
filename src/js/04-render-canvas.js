@@ -280,8 +280,9 @@ function drawDimensionText(x1, y1, x2, y2, color = '#8b949e', customPrefix = '')
 }
 
 function drawSingleFillShape(f, isSelected) {
+  const fAlpha = getEntityStrokeAlpha(f);
+  if (fAlpha <= 0 && !isSelected) return;
   ctx.save();
-  ctx.fillStyle = '#000000';
   ctx.beginPath();
   if (f.shape === 'circle') {
     const cScreen = worldToScreen(f.cx, f.cy);
@@ -296,9 +297,14 @@ function drawSingleFillShape(f, isSelected) {
     }
     ctx.closePath();
   }
-  ctx.fill();
+  if (fAlpha > 0) {
+    ctx.globalAlpha = fAlpha;
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+  }
 
   if (isSelected) {
+    ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
@@ -1436,22 +1442,37 @@ function drawEntities() {
     } else if (ent.type === 'circle') {
       const cScreen = worldToScreen(ent.cx, ent.cy);
       const rScreen = ent.r * state.pixelsPerMeter;
+      const alpha = getEntityStrokeAlpha(ent);
 
       ctx.save();
-      if (isSelected) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = selectedLW;
-        ctx.setLineDash([6, 4]);
-      } else {
-        ctx.strokeStyle = getLayerColor(ent.layer);
-        ctx.lineWidth = normalLW;
+      if (isSelected && alpha < 0.25) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.20)';
+        ctx.lineWidth = Math.max(1, normalLW * 0.85);
+        ctx.setLineDash(alpha <= 0 ? [4, 4] : []);
+        ctx.beginPath();
+        ctx.arc(cScreen.x, cScreen.y, rScreen, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (alpha > 0) {
+        ctx.globalAlpha = alpha;
+        if (isSelected) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = selectedLW;
+          ctx.setLineDash([6, 4]);
+        } else {
+          ctx.strokeStyle = getLayerColor(ent.layer);
+          ctx.lineWidth = normalLW;
+          ctx.setLineDash([]);
+        }
+
+        ctx.beginPath();
+        ctx.arc(cScreen.x, cScreen.y, rScreen, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
-      ctx.beginPath();
-      ctx.arc(cScreen.x, cScreen.y, rScreen, 0, Math.PI * 2);
-      ctx.stroke();
-
       if (isSelected) {
+        ctx.globalAlpha = 1;
         ctx.setLineDash([]);
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(cScreen.x - 3.5, cScreen.y - 3.5, 7, 7);
@@ -1696,8 +1717,11 @@ function drawEntities() {
       ctx.globalAlpha = 1;
       ctx.setLineDash(isSelected ? [5, 3] : []);
       for (const c of circles) {
+        const cAlpha = getEntityStrokeAlpha(c);
+        if (cAlpha <= 0 && !isSelected) continue;
         const cScreen = worldToScreen(c.cx, c.cy);
         const rScreen = c.r * state.pixelsPerMeter;
+        ctx.globalAlpha = cAlpha > 0 ? cAlpha : 0.25;
         ctx.strokeStyle = isSelected ? '#38bdf8' : getLayerColor(c.layer);
         ctx.lineWidth = isSelected ? selectedLW : detailLW;
         ctx.beginPath();
@@ -1760,6 +1784,52 @@ function drawEntities() {
     ctx.restore();
   }
 
+  // 2c) Si hay casillas de texto vinculadas seleccionadas, resaltar su celda origen y trazar línea guía punteada (solo en lienzo)
+  if (state.selectedIds.size > 0 && typeof resolveLinkedCellEntity === 'function') {
+    for (const sid of state.selectedIds) {
+      const ent = state.entities.find(e => e && e.id === sid && e.type === 'text' && e.linkedCell);
+      if (!ent) continue;
+      const linkScope = ent.linkedCell.scope || 'vista';
+      if (linkScope !== state.workspaceMode) continue;
+      const srcCell = resolveLinkedCellEntity(ent.linkedCell);
+      if (!srcCell || !srcCell.cellBox || typeof srcCell.cellBox.x !== 'number') continue;
+      const cb = srcCell.cellBox;
+      const cTL = worldToScreen(cb.x, cb.y + cb.h);
+      const cBR = worldToScreen(cb.x + cb.w, cb.y);
+      const cellMidScr = { x: (cTL.x + cBR.x) * 0.5, y: (cTL.y + cBR.y) * 0.5 };
+      const tb = typeof getTextEntityBox === 'function' ? getTextEntityBox(ent) : null;
+      const txtMidWorld = tb
+        ? { x: (tb.minX + tb.maxX) * 0.5, y: (tb.minY + tb.maxY) * 0.5 }
+        : { x: ent.x, y: ent.y };
+      const txtMidScr = worldToScreen(txtMidWorld.x, txtMidWorld.y);
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = Math.max(1.5, selectedLW);
+      ctx.setLineDash([]);
+      ctx.fillRect(cTL.x, cTL.y, cBR.x - cTL.x, cBR.y - cTL.y);
+      ctx.strokeRect(cTL.x, cTL.y, cBR.x - cTL.x, cBR.y - cTL.y);
+
+      // Línea guía punteada desde el texto vinculado hasta la celda origen
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.80)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(txtMidScr.x, txtMidScr.y);
+      ctx.lineTo(cellMidScr.x, cellMidScr.y);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(txtMidScr.x, txtMidScr.y, 3, 0, Math.PI * 2);
+      ctx.arc(cellMidScr.x, cellMidScr.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   // 3) Dibujar todos los vértices (grips) interactivos de los objetos seleccionados
   //    (y resaltar al instante el extremo de cualquier flecha colocada al pasar el cursor en modo Seleccionar)
   let highlightedArrowEnd = false;
@@ -1819,25 +1889,60 @@ function drawSingleTextEntity(t, isSelected, overrideColor = null) {
   if (t.cellBox && typeof t.cellBox.x === 'number') {
     const cb = t.cellBox;
     const isEditingThis = state.editingInlineCellId === t.id;
-    const isHoveredCell = !overrideColor && state.activeTool === 'select' &&
+    const isCellPickerHover = !overrideColor && Boolean(state.cellLinkPicker) &&
+      t.id !== state.cellLinkPicker.targetTextId &&
       state.mouseWorld.x >= cb.x && state.mouseWorld.x <= cb.x + cb.w &&
       state.mouseWorld.y >= cb.y && state.mouseWorld.y <= cb.y + cb.h;
-    if (isEditingThis || isHoveredCell) {
+    const isHoveredCell = !overrideColor && !state.cellLinkPicker && state.activeTool === 'select' &&
+      state.mouseWorld.x >= cb.x && state.mouseWorld.x <= cb.x + cb.w &&
+      state.mouseWorld.y >= cb.y && state.mouseWorld.y <= cb.y + cb.h;
+    if (isEditingThis || isCellPickerHover || isHoveredCell) {
       const pTL = worldToScreen(cb.x, cb.y + cb.h);
       const pBR = worldToScreen(cb.x + cb.w, cb.y);
       ctx.save();
-      ctx.fillStyle = isEditingThis ? 'rgba(0, 255, 136, 0.14)' : 'rgba(56, 189, 248, 0.10)';
-      ctx.strokeStyle = isEditingThis ? '#00ff88' : 'rgba(56, 189, 248, 0.65)';
-      ctx.lineWidth = isEditingThis ? 1.8 : 1.1;
+      ctx.fillStyle = (isEditingThis || isCellPickerHover) ? 'rgba(0, 255, 136, 0.22)' : 'rgba(56, 189, 248, 0.10)';
+      ctx.strokeStyle = (isEditingThis || isCellPickerHover) ? '#00ff88' : 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = (isEditingThis || isCellPickerHover) ? 2.2 : 1.1;
       ctx.fillRect(pTL.x, pTL.y, pBR.x - pTL.x, pBR.y - pTL.y);
       ctx.strokeRect(pTL.x, pTL.y, pBR.x - pTL.x, pBR.y - pTL.y);
       ctx.restore();
     }
   }
 
+  const hasCellLink = !overrideColor && Boolean(t.linkedCell && typeof t.linkedCell === 'object');
+  const linkedSrcCell = (hasCellLink && typeof resolveLinkedCellEntity === 'function')
+    ? resolveLinkedCellEntity(t.linkedCell)
+    : null;
+  const linkCornerColor = linkedSrcCell ? '#22c55e' : '#ef4444';
+
+  // Si es una casilla de tabla (cellBox) vinculada a otra celda, mostrar micro-triángulo en su esquina superior derecha
+  if (hasCellLink && t.cellBox && typeof t.cellBox.x === 'number') {
+    const cb = t.cellBox;
+    const pTR = worldToScreen(cb.x + cb.w, cb.y + cb.h);
+    const pBL = worldToScreen(cb.x, cb.y);
+    const boxWpx = Math.abs(pTR.x - pBL.x);
+    const boxHpx = Math.abs(pBL.y - pTR.y);
+    if (boxWpx >= 6 && boxHpx >= 6) {
+      const tri = Math.max(4, Math.min(7, Math.min(boxWpx, boxHpx) * 0.35));
+      ctx.save();
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = linkCornerColor;
+      ctx.beginPath();
+      ctx.moveTo(pTR.x - tri, pTR.y);
+      ctx.lineTo(pTR.x, pTR.y);
+      ctx.lineTo(pTR.x, pTR.y + tri);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   if (!t.text && !t.cellBox) return;
+  const tAlpha = getEntityStrokeAlpha(t);
+  if (tAlpha <= 0 && !isSelected) return;
   const renderedLines = getTextEntityRenderedLines(t);
   const col = overrideColor || (isSelected ? '#38bdf8' : getLayerColor(t.layer));
+  let drewFreeLinkCorner = false;
 
   for (const rl of renderedLines) {
     if (!rl.text) continue;
@@ -1853,13 +1958,34 @@ function drawSingleTextEntity(t, isSelected, overrideColor = null) {
     ctx.translate(pt.x, pt.y);
     ctx.rotate(rad);
     ctx.scale(textScale, textScale);
-    ctx.font = getCanvasCssFont(rl.font || t.font || 'Arial', REF_FONT_PX, rl.bold);
+    ctx.font = getCanvasCssFont(rl.font || t.font || 'Arial', REF_FONT_PX, rl.bold, rl.italic);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    ctx.globalAlpha = tAlpha > 0 ? tAlpha : 0.25;
     ctx.fillStyle = col;
     ctx.fillText(rl.text, 0, 0);
 
+    // Micro-triángulo verde (o rojo si el vínculo está roto) en esquina superior derecha de textos vinculados (solo lienzo)
+    if (hasCellLink && !t.cellBox && !drewFreeLinkCorner) {
+      drewFreeLinkCorner = true;
+      const w = ctx.measureText(rl.text).width;
+      const invS = 1 / Math.max(0.0005, textScale);
+      const triPx = Math.max(4.5, Math.min(7, fontPx * 0.45));
+      const sz = triPx * invS;
+      const rx = w + 4 * invS;
+      const ry = -REF_FONT_PX - 1 * invS;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = linkCornerColor;
+      ctx.beginPath();
+      ctx.moveTo(rx - sz, ry);
+      ctx.lineTo(rx, ry);
+      ctx.lineTo(rx, ry + sz);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     if (isSelected && !t.cellBox) {
+      ctx.globalAlpha = 1;
       const w = ctx.measureText(rl.text).width;
       const invS = 1 / Math.max(0.0005, textScale);
       ctx.strokeStyle = '#38bdf8';
@@ -1892,6 +2018,80 @@ function drawCurrentToolPreview() {
     ctx.moveTo(pA.x, pA.y);
     ctx.lineTo(pB.x, pB.y);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // 1) Vista previa en vivo de la herramienta Recortar (estilo AutoCAD: segmento a cortar en rojo discontinuo + X)
+  if (state.activeTool === 'trim' && state.trimPreview && state.trimPreview.removedGeom) {
+    const tp = state.trimPreview;
+    const rg = tp.removedGeom;
+    ctx.save();
+
+    const traceRemovedPath = () => {
+      ctx.beginPath();
+      if (rg.type === 'line') {
+        const p1 = worldToScreen(rg.x1, rg.y1);
+        const p2 = worldToScreen(rg.x2, rg.y2);
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+      } else if (rg.type === 'circle') {
+        const c = worldToScreen(rg.cx, rg.cy);
+        ctx.arc(c.x, c.y, Math.max(0.5, rg.r * state.pixelsPerMeter), 0, Math.PI * 2);
+      } else if (rg.type === 'arc') {
+        const c = worldToScreen(rg.cx, rg.cy);
+        const rScr = Math.max(0.5, rg.r * state.pixelsPerMeter);
+        ctx.arc(c.x, c.y, rScr, -rg.aStart, -(rg.aStart + rg.sweepCCW), true);
+      } else if (rg.type === 'polyline' && rg.points && rg.points.length >= 2) {
+        const p0 = worldToScreen(rg.points[0].x, rg.points[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < rg.points.length; i++) {
+          const pi = worldToScreen(rg.points[i].x, rg.points[i].y);
+          ctx.lineTo(pi.x, pi.y);
+        }
+      }
+    };
+
+    // Halo suave rojo debajo + trazo discontinuo rojo encima
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+    ctx.lineWidth = Math.max(5, previewLW * 3.2);
+    ctx.setLineDash([]);
+    traceRemovedPath();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = Math.max(2, previewLW * 1.45);
+    ctx.setLineDash([6, 4]);
+    traceRemovedPath();
+    ctx.stroke();
+
+    // Puntos de corte exactos en las intersecciones
+    ctx.setLineDash([]);
+    for (const cp of (tp.cutPoints || [])) {
+      const sp = worldToScreen(cp.x, cp.y);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Marca "×" roja en el tramo que se eliminará
+    if (tp.midMark) {
+      const mp = worldToScreen(tp.midMark.x, tp.midMark.y);
+      const xr = 5.5;
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(mp.x - xr, mp.y - xr);
+      ctx.lineTo(mp.x + xr, mp.y + xr);
+      ctx.moveTo(mp.x + xr, mp.y - xr);
+      ctx.lineTo(mp.x - xr, mp.y + xr);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 
@@ -2558,6 +2758,7 @@ function drawCurrentToolPreview() {
   // 6b) Previsualización de Casilla de Texto
   if (state.activeTool === 'text') {
     const txt = getTextContent() || 'TEXTO';
+    const stFlags = typeof getTextStyleFlags === 'function' ? getTextStyleFlags() : { bold: false, italic: false };
     drawSingleTextEntity({
       x: cur.x,
       y: cur.y,
@@ -2565,6 +2766,8 @@ function drawCurrentToolPreview() {
       font: getTextFont(),
       height: getTextHeight(),
       rotation: getTextRotation(),
+      bold: stFlags.bold,
+      italic: stFlags.italic,
       layer: state.activeLayer
     }, false, '#00ff88');
   }
@@ -3093,9 +3296,42 @@ function drawCurrentToolPreview() {
       ctx.restore();
     }
   }
+
+  // 11) Modo Selección de Celda para vincular una casilla de texto (indicador junto al cursor)
+  if (state.cellLinkPicker) {
+    const hoveredCell = typeof findTableCellAtPoint === 'function'
+      ? findTableCellAtPoint(state.mouseWorld.x, state.mouseWorld.y, state.cellLinkPicker.targetTextId)
+      : null;
+    const curScr = worldToScreen(state.mouseWorld.x, state.mouseWorld.y);
+    let pillText = 'Selecciona una celda de tabla (Esc cancelar)';
+    if (hoveredCell) {
+      const rawVal = String(hoveredCell.text || '').replace(/\s+/g, ' ').trim();
+      const shortVal = rawVal.length > 30 ? `${rawVal.slice(0, 30)}…` : (rawVal || '(vacía)');
+      pillText = `Vincular celda: "${shortVal}"`;
+    }
+    ctx.save();
+    ctx.font = '700 12px "Segoe UI", Arial, sans-serif';
+    const tw = ctx.measureText ? ctx.measureText(pillText).width : pillText.length * 7;
+    const padX = 9;
+    const bw = tw + padX * 2;
+    const bh = 24;
+    const bx = Math.min(Math.max(8, getCanvasCssWidth() - bw - 8), curScr.x + 16);
+    const by = Math.max(8, curScr.y - 34);
+    ctx.fillStyle = 'rgba(11, 18, 32, 0.92)';
+    ctx.strokeStyle = hoveredCell ? '#00ff88' : '#38bdf8';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = hoveredCell ? '#00ff88' : '#7dd3fc';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pillText, bx + padX, by + bh * 0.5 + 0.5);
+    ctx.restore();
+  }
 }
 
 function drawSnapIndicator() {
+  if (state.activeTool === 'trim') return;
   const s = state.snappedWorld;
   const pt = worldToScreen(s.x, s.y);
 

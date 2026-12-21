@@ -5,9 +5,13 @@ function setupEvents() {
   canvas.addEventListener('mousedown', onCanvasMouseDown);
   window.addEventListener('mousemove', onCanvasMouseMove);
   window.addEventListener('mouseup', onCanvasMouseUp);
-  canvas.addEventListener('mouseleave', hideBlockHoverTooltip);
+  canvas.addEventListener('mouseleave', () => {
+    hideBlockHoverTooltip();
+    state.trimPreview = null;
+  });
   canvas.addEventListener('wheel', onCanvasWheel, { passive: false });
   canvas.addEventListener('dblclick', e => {
+    if (state.activeTool === 'trim' || state.cellLinkPicker) return;
     // Al hacer doble clic sobre una cota, abrir modal para cambiar su tamaño
     state.directBodyDrag = null;
     state.gripMoveBase = null;
@@ -85,6 +89,7 @@ function setupEvents() {
   const btnTabAllCC = document.getElementById('btnCableCalcTabAll');
   if (btnTabSingleCC) btnTabSingleCC.addEventListener('click', () => {
     cableCalcState.activeTab = 'single';
+    cableCalcState.pickingBoard = false;
     renderCableCalcPanel();
   });
   if (btnTabAllCC) btnTabAllCC.addEventListener('click', () => {
@@ -107,11 +112,46 @@ function setupEvents() {
   const btnPickBoardCC = document.getElementById('btnCablePickBoard');
   if (btnPickBoardCC) {
     btnPickBoardCC.addEventListener('click', () => {
-      cableCalcState.pickingBoard = !cableCalcState.pickingBoard;
+      const targetMode = hasActiveCableCalcSelection() ? 'circuit' : 'general';
+      cableCalcState.pickingBoard = (cableCalcState.pickingBoard === targetMode) ? false : targetMode;
       renderCableCalcPanel();
-      if (cableCalcState.pickingBoard) {
-        showToast('Haz clic sobre el Tablero (TA) en el plano para medir desde el TA hasta cada circuito', 'my_location');
+      if (cableCalcState.pickingBoard === 'circuit') {
+        showToast('Haz clic en el plano para cambiar el TA únicamente de este circuito', 'my_location');
+      } else if (cableCalcState.pickingBoard === 'general') {
+        showToast('Haz clic sobre el Tablero A (General) en el plano', 'my_location');
       }
+    });
+  }
+  const btnResetCircuitBoardCC = document.getElementById('btnCableResetCircuitBoard');
+  if (btnResetCircuitBoardCC) {
+    btnResetCircuitBoardCC.addEventListener('click', () => {
+      deleteCircuitBoardOverrideForComponent(cableCalcState);
+      cableCalcState.pickingBoard = false;
+      refreshBoardRouteForActiveComponent();
+      saveCableCalcBoardDataToStorage();
+      renderCableCalcPanel();
+      showToast('Este circuito volvió a usar el Tablero A (General)', 'bolt');
+    });
+  }
+  const btnPickGeneralBoardCC = document.getElementById('btnCablePickGeneralBoard');
+  if (btnPickGeneralBoardCC) {
+    btnPickGeneralBoardCC.addEventListener('click', () => {
+      cableCalcState.pickingBoard = (cableCalcState.pickingBoard === 'general') ? false : 'general';
+      renderCableCalcPanel();
+      if (cableCalcState.pickingBoard === 'general') {
+        showToast('Haz clic sobre el Tablero A (General) en el plano para aplicarlo a todos los circuitos de TA', 'my_location');
+      }
+    });
+  }
+  const btnClearGeneralBoardCC = document.getElementById('btnCableClearGeneralBoard');
+  if (btnClearGeneralBoardCC) {
+    btnClearGeneralBoardCC.addEventListener('click', () => {
+      cableCalcState.boardLocation = null;
+      cableCalcState.pickingBoard = false;
+      refreshBoardRouteForActiveComponent();
+      saveCableCalcBoardDataToStorage();
+      renderCableCalcPanel();
+      showToast('Ubicación de Tablero A (General) eliminada', 'cleaning_services');
     });
   }
   const btnToggleSegsCC = document.getElementById('btnCableToggleSegments');
@@ -268,7 +308,7 @@ function setupEvents() {
   const wiringCornerOrderEl = document.getElementById('wiringCornerOrderSelect');
   if (wiringCornerOrderEl) {
     wiringCornerOrderEl.addEventListener('change', () => {
-      state.wiringCornerOrder = wiringCornerOrderEl.value === 'hv' ? 'hv' : 'vh';
+      state.wiringCornerOrder = normalizeWiringCornerOrder(wiringCornerOrderEl.value);
       if ((state.activeTool === 'wiring' || state.activeTool === 'wiring2') && state.drawPoints.length > 1) {
         state.drawPoints[state.drawPoints.length - 1].nextOrder = state.wiringCornerOrder;
       }
@@ -281,8 +321,27 @@ function setupEvents() {
   document.getElementById('btnCancelEditText').addEventListener('click', () => {
     document.getElementById('modalEditText').classList.remove('open');
     state.editingTextId = null;
+    state.editingTextPendingCellLink = undefined;
   });
   document.getElementById('btnConfirmEditText').addEventListener('click', confirmEditTextFromModal);
+  const btnPickCellForEditText = document.getElementById('btnPickCellForEditText');
+  if (btnPickCellForEditText) {
+    btnPickCellForEditText.addEventListener('click', startCellLinkPickerFromEditModal);
+  }
+  const btnUnlinkEditTextCell = document.getElementById('btnUnlinkEditTextCell');
+  if (btnUnlinkEditTextCell) {
+    btnUnlinkEditTextCell.addEventListener('click', unlinkEditTextPendingCell);
+  }
+  const chkEditTextCellSingleLine = document.getElementById('chkEditTextCellSingleLine');
+  if (chkEditTextCellSingleLine) {
+    chkEditTextCellSingleLine.addEventListener('change', () => {
+      if (state.editingTextPendingCellLink && typeof state.editingTextPendingCellLink === 'object') {
+        if (chkEditTextCellSingleLine.checked) state.editingTextPendingCellLink.singleLine = true;
+        else delete state.editingTextPendingCellLink.singleLine;
+        refreshEditTextCellLinkUI();
+      }
+    });
+  }
 
   // Botones del modal de ajustar Cota (doble clic sobre una cota)
   const btnCancelEditCota = document.getElementById('btnCancelEditCota');
@@ -347,6 +406,7 @@ function setupEvents() {
         ev.preventDefault();
         document.getElementById('modalEditText').classList.remove('open');
         state.editingTextId = null;
+        state.editingTextPendingCellLink = undefined;
       }
     });
   });
@@ -1118,6 +1178,21 @@ function onCanvasMouseDown(e) {
     return;
   }
 
+  // Modo selector de celda para vincular una casilla de texto
+  if (state.cellLinkPicker) {
+    if (e.button === 0) {
+      const pickedCell = typeof findTableCellAtPoint === 'function'
+        ? findTableCellAtPoint(state.mouseWorld.x, state.mouseWorld.y, state.cellLinkPicker.targetTextId)
+        : null;
+      if (pickedCell) {
+        completeCellLinkPicker(pickedCell);
+      } else {
+        showToast('Haz clic sobre una celda de tabla (o pulsa Esc para cancelar)', 'table_chart');
+      }
+    }
+    return;
+  }
+
   const isMacCtrlMoveCopyClick = e.button === 2 && e.ctrlKey && (state.activeTool === 'copy' || state.activeTool === 'move') && Boolean(state.moveBasePoint);
   if (e.button !== 0 && !isMacCtrlMoveCopyClick) return;
 
@@ -1647,7 +1722,7 @@ function onCanvasMouseDown(e) {
         if (segVerts.length === 0) return;
         const prevV = segVerts.length >= 2 ? segVerts[segVerts.length - 2] : lastPt;
         const incomingAxis = Math.abs(cur.x - prevV.x) >= Math.abs(cur.y - prevV.y) ? 'h' : 'v';
-        const nextOrder = incomingAxis === 'h' ? 'vh' : 'hv';
+        const nextOrder = segOrder === 'direct' ? 'direct' : (incomingAxis === 'h' ? 'vh' : 'hv');
         state.drawPoints.push({
           x: cur.x,
           y: cur.y,
@@ -1697,6 +1772,7 @@ function onCanvasMouseDown(e) {
       txt = asked.trim();
       document.getElementById('textContentInput').value = txt;
     }
+    const stFlags = typeof getTextStyleFlags === 'function' ? getTextStyleFlags() : { bold: false, italic: false };
     const newTextEnt = {
       id: uid(),
       type: 'text',
@@ -1708,6 +1784,8 @@ function onCanvasMouseDown(e) {
       rotation: getTextRotation(),
       layer: state.activeLayer
     };
+    if (stFlags.bold) newTextEnt.bold = true;
+    if (stFlags.italic) newTextEnt.italic = true;
     attachNewEntityToSymbolsTableIfInside(newTextEnt);
     state.entities.push(newTextEnt);
     pushHistory();
@@ -1771,6 +1849,14 @@ function onCanvasMouseDown(e) {
         updateVistaTableQuickBarUI();
       }
     }
+    return;
+  }
+
+  // 5) RECORTAR SEGMENTOS (ESTILO AUTOCAD: CLIC O ARRASTRE SOBRE TRAMOS ENTRE INTERSECCIONES)
+  if (state.activeTool === 'trim') {
+    const trimmed = executeTrimAtPoint(state.mouseWorld.x, state.mouseWorld.y, { recordHistory: false });
+    state.trimDragging = true;
+    state.trimDragChanged = Boolean(trimmed);
     return;
   }
 
@@ -2163,6 +2249,19 @@ function onCanvasMouseMove(e) {
     dynamicInputBox.style.top = `${Math.max(12, sy + 18)}px`;
   }
 
+  if (state.activeTool === 'trim') {
+    if (state.trimDragging && e.target === canvas) {
+      const trimmed = executeTrimAtPoint(state.mouseWorld.x, state.mouseWorld.y, { recordHistory: false });
+      if (trimmed) state.trimDragChanged = true;
+    } else if (e.target === canvas) {
+      state.trimPreview = computeTrimPreviewAtPoint(state.mouseWorld.x, state.mouseWorld.y);
+    } else {
+      state.trimPreview = null;
+    }
+  } else if (state.trimPreview) {
+    state.trimPreview = null;
+  }
+
   if (state.activeTool === 'cota' && state.drawPoints.length < 2) {
     state.cotaHoverTarget = (e.target === canvas)
       ? findCotaTargetAt(state.mouseWorld.x, state.mouseWorld.y, false)
@@ -2178,6 +2277,15 @@ function onCanvasMouseMove(e) {
 function onCanvasMouseUp() {
   if (state.isPanning) {
     state.isPanning = false;
+  }
+  if (state.trimDragging) {
+    state.trimDragging = false;
+    if (state.trimDragChanged) {
+      state.trimDragChanged = false;
+      pushHistory();
+      showToast('Segmento recortado', 'content_cut');
+    }
+    return;
   }
   // Si se arrastró un extremo de una flecha (> 6px), fijar la nueva longitud al soltar el clic
   if (state.gripMoveBase && state.gripMoveBase.stretchArrowId && state.gripMoveBase.dragged) {
@@ -2612,6 +2720,17 @@ function onGlobalKeyDown(e) {
       closeBoardCircuitPicker();
       return;
     }
+    if (state.cellLinkPicker) {
+      cancelCellLinkPicker();
+      return;
+    }
+    const editTextModal = document.getElementById('modalEditText');
+    if (editTextModal && editTextModal.classList.contains('open')) {
+      editTextModal.classList.remove('open');
+      state.editingTextId = null;
+      state.editingTextPendingCellLink = undefined;
+      return;
+    }
     if (cableCalcState.pickingBoard) {
       cableCalcState.pickingBoard = false;
       renderCableCalcPanel();
@@ -2742,6 +2861,7 @@ function onGlobalKeyDown(e) {
   }
   else if (k === 'm') setTool('move');
   else if (k === 'c') setTool('copy');
+  else if (k === 'q') setTool('trim');
   else if (k === 'd') setTool('measure');
   else if (k === 'i' && state.workspaceMode === 'plano') setTool('cota');
   else if (k === 'i' && state.workspaceMode === 'vista') setTool('vistaImageFrame');
@@ -3378,14 +3498,18 @@ function explodeSelectedBlocks() {
       });
       circles.forEach(c => {
         const id = uid();
-        newEntities.push({
+        const circleEnt = {
           id,
           type: 'circle',
           cx: c.cx,
           cy: c.cy,
           r: c.r,
           layer: c.layer
-        });
+        };
+        if (normalizeStrokeOpacity(c.opacity) < 100) {
+          circleEnt.opacity = normalizeStrokeOpacity(c.opacity);
+        }
+        newEntities.push(circleEnt);
         newSelected.add(id);
       });
       ellipses.forEach(el => {
@@ -3412,7 +3536,7 @@ function explodeSelectedBlocks() {
       });
       texts.forEach(t => {
         const id = uid();
-        newEntities.push({
+        const textEnt = {
           id,
           type: 'text',
           x: t.x,
@@ -3422,7 +3546,13 @@ function explodeSelectedBlocks() {
           height: t.height,
           rotation: t.rotation,
           layer: t.layer
-        });
+        };
+        if (t.bold) textEnt.bold = true;
+        if (t.italic) textEnt.italic = true;
+        if (normalizeStrokeOpacity(t.opacity) < 100) {
+          textEnt.opacity = normalizeStrokeOpacity(t.opacity);
+        }
+        newEntities.push(textEnt);
         newSelected.add(id);
       });
       explodedCount++;

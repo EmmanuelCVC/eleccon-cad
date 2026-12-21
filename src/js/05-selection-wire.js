@@ -409,14 +409,34 @@ function getWiringCornerRadius() {
   return isNaN(v) || v < 0 ? 0.10 : v;
 }
 
+function normalizeWiringCornerOrder(ord) {
+  if (ord === 'hv') return 'hv';
+  if (ord === 'direct') return 'direct';
+  return 'vh';
+}
+
+function getWiringCornerOrderLabel(ord, short = false) {
+  const norm = normalizeWiringCornerOrder(ord);
+  if (norm === 'hv') return short ? 'H→V' : 'Horizontal → Vertical';
+  if (norm === 'direct') return short ? 'Directo' : 'Directo (Elemento → Elemento)';
+  return short ? 'V→H' : 'Vertical → Horizontal';
+}
+
+function getNextWiringCornerOrder(curr) {
+  const norm = normalizeWiringCornerOrder(curr);
+  if (norm === 'vh') return 'hv';
+  if (norm === 'hv') return 'direct';
+  return 'vh';
+}
+
 function getWiringCornerOrder() {
-  return state.wiringCornerOrder === 'hv' ? 'hv' : 'vh';
+  return normalizeWiringCornerOrder(state.wiringCornerOrder);
 }
 
 function getActiveWiringCornerOrder() {
   if ((state.activeTool === 'wiring' || state.activeTool === 'wiring2') && state.drawPoints.length > 1) {
     const last = state.drawPoints[state.drawPoints.length - 1];
-    if (last && (last.nextOrder === 'hv' || last.nextOrder === 'vh')) {
+    if (last && (last.nextOrder === 'hv' || last.nextOrder === 'vh' || last.nextOrder === 'direct')) {
       return last.nextOrder;
     }
   }
@@ -427,11 +447,13 @@ function toggleWiringCornerOrder(showFeedback = true) {
   let nextOrder;
   if ((state.activeTool === 'wiring' || state.activeTool === 'wiring2') && state.drawPoints.length > 1) {
     const last = state.drawPoints[state.drawPoints.length - 1];
-    const curr = (last && (last.nextOrder === 'hv' || last.nextOrder === 'vh')) ? last.nextOrder : getWiringCornerOrder();
-    nextOrder = curr === 'hv' ? 'vh' : 'hv';
+    const curr = (last && (last.nextOrder === 'hv' || last.nextOrder === 'vh' || last.nextOrder === 'direct'))
+      ? last.nextOrder
+      : getWiringCornerOrder();
+    nextOrder = getNextWiringCornerOrder(curr);
     if (last) last.nextOrder = nextOrder;
   } else {
-    state.wiringCornerOrder = state.wiringCornerOrder === 'hv' ? 'vh' : 'hv';
+    state.wiringCornerOrder = getNextWiringCornerOrder(state.wiringCornerOrder);
     nextOrder = state.wiringCornerOrder;
     const sel = document.getElementById('wiringCornerOrderSelect');
     if (sel) sel.value = state.wiringCornerOrder;
@@ -439,8 +461,8 @@ function toggleWiringCornerOrder(showFeedback = true) {
   updateHudInstruction();
   if (typeof updateStatusUI === 'function') updateStatusUI();
   if (showFeedback) {
-    const lbl = nextOrder === 'vh' ? 'Vertical → Horizontal' : 'Horizontal → Vertical';
-    showToast(`📐 Orientación de catetos: ${lbl} (Tab / T invierte)`);
+    const lbl = getWiringCornerOrderLabel(nextOrder, false);
+    showToast(`Orientación de cableado: ${lbl} (Tab / T cambia)`, 'cable');
   }
 }
 
@@ -1106,12 +1128,12 @@ function findExitPointOnSegment(pFrom, pTo, target, gap) {
   return ptAt(hi);
 }
 
-// Genera los vértices ortogonales (1 o 2 catetos) desde fromPt hasta toPt según cornerOrder ('vh' o 'hv')
+// Genera los vértices ortogonales (1 o 2 catetos) o línea directa desde fromPt hasta toPt según cornerOrder ('vh', 'hv' o 'direct')
 function buildOrthoSegmentVerts(fromPt, toPt, cornerOrder = 'vh') {
   const dx = toPt.x - fromPt.x;
   const dy = toPt.y - fromPt.y;
   if (Math.hypot(dx, dy) < 1e-4) return [];
-  if (Math.abs(dx) < 1e-3 || Math.abs(dy) < 1e-3) {
+  if (cornerOrder === 'direct' || Math.abs(dx) < 1e-3 || Math.abs(dy) < 1e-3) {
     return [{ x: toPt.x, y: toPt.y }];
   }
   const corner = cornerOrder === 'hv'

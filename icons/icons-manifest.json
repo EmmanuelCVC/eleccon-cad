@@ -1,7 +1,7 @@
 {
   "suite": "Material Symbols Outlined (Google Fonts)",
   "downloadedAt": "2026-12-15T06:31:40.010Z",
-  "count": 82,
+  "count": 83,
   "icons": [
     "add",
     "add_box",
@@ -26,6 +26,7 @@
     "cloud_off",
     "cloud_upload",
     "content_copy",
+    "content_cut",
     "content_paste",
     "dark_mode",
     "delete",

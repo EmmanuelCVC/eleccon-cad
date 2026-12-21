@@ -555,13 +555,17 @@ function updateDocNameUI() {
   const el = document.getElementById('statusDocName');
   if (!el) return;
   const name = state.docName || DEFAULT_DOC_NAME;
+  const revNum = (state.projectMeta && Number.isFinite(Number(state.projectMeta.revision)))
+    ? Math.max(0, Math.floor(Number(state.projectMeta.revision)))
+    : 0;
+  const displayLabel = `${name} (Rev. ${revNum})`;
   const dirty = isDocDirty();
-  const nextHtml = `${msIcon('draft', 'ms-sm')} ${escapeHtml(name)}${dirty ? '<span class="dirty-dot" title="Cambios sin guardar">●</span>' : ''}`;
+  const nextHtml = `${msIcon('draft', 'ms-sm')} ${escapeHtml(displayLabel)}${dirty ? '<span class="dirty-dot" title="Cambios sin guardar">●</span>' : ''}`;
   if (el.innerHTML !== nextHtml) el.innerHTML = nextHtml;
   el.title = (name !== DEFAULT_DOC_NAME)
-    ? `Proyecto abierto: ${name}${dirty ? ' (cambios sin guardar — Ctrl+S sobrescribe este proyecto)' : ' (guardado — Ctrl+S sobrescribe aquí)'} · Doble clic para ver metadatos`
-    : `${name} — aún no está guardado (Ctrl+S para guardar) · Doble clic para ver metadatos`;
-  document.title = `${dirty ? '● ' : ''}${name} — ELECCON CAD`;
+    ? `Proyecto abierto: ${displayLabel}${dirty ? ' (cambios sin guardar — Ctrl+S sobrescribe este proyecto)' : ' (guardado — Ctrl+S sobrescribe aquí)'} · Doble clic para ver metadatos`
+    : `${displayLabel} — aún no está guardado (Ctrl+S para guardar) · Doble clic para ver metadatos`;
+  document.title = `${dirty ? '● ' : ''}${displayLabel} — ELECCON CAD`;
   if (typeof updateGoogleDriveUI === 'function') updateGoogleDriveUI();
 }
 
@@ -708,6 +712,9 @@ function buildPlanFileData({ bumpRevision = false, resetCreatedAt = false } = {}
       height: state.vistaPaperHeight
     },
     layers: serializeProjectLayers(),
+    cableCalc: typeof serializeCableCalcBoardData === 'function'
+      ? serializeCableCalcBoardData()
+      : { boardLocation: null, circuitBoardOverrides: {} },
     stats: {
       planoEntities: planoEntities.length,
       vistaEntities: vistaEntities.length,
@@ -1196,6 +1203,11 @@ function applyLoadedPlanObject(data, name, projectId, askIfDirty = false, extraO
 
   state.history = state.workspaceMode === 'vista' ? state.vistaScene.history : state.planoScene.history;
   state.historyIndex = 0;
+  if (typeof restoreCableCalcBoardData === 'function') {
+    const incomingCableCalc = (data.metadata && data.metadata.cableCalc) || data.cableCalc || null;
+    restoreCableCalcBoardData(incomingCableCalc, { persist: true });
+  }
+  if (typeof syncAllLinkedTextEntities === 'function') syncAllLinkedTextEntities();
   setTool('select');
   PLEStorage.scheduleSessionPersist();
 
@@ -1468,6 +1480,9 @@ function newProject() {
   imageElementCache.clear();
   state.projectMeta = createDefaultProjectMeta();
   resetProjectLayersToDefault({ persist: true, refreshUI: true });
+  if (typeof restoreCableCalcBoardData === 'function') {
+    restoreCableCalcBoardData(null, { persist: true });
+  }
   saveEmbeddedImagesToStorage();
   saveProjectMetaToStorage();
   state.selectedIds.clear();
@@ -1483,6 +1498,7 @@ function newProject() {
   state.history = state.workspaceMode === 'vista' ? state.vistaScene.history : state.planoScene.history;
   state.historyIndex = 0;
   state.pendingFileHandle = null;
+  if (typeof syncAllLinkedTextEntities === 'function') syncAllLinkedTextEntities();
   setTool('select');
   PLEStorage.scheduleSessionPersist();
   PLEStorage.persistActiveFileHandle(null).catch(() => { });
@@ -1684,14 +1700,16 @@ function updateStatusUI() {
     document.getElementById('statusAngle').textContent = 'Imagen';
   } else if (state.activeTool === 'wiring') {
     segSpan.style.display = 'inline';
-    const cOrd = getActiveWiringCornerOrder() === 'hv' ? 'H→V' : 'V→H';
+    const actOrd = getActiveWiringCornerOrder();
+    const cOrd = getWiringCornerOrderLabel(actOrd, true);
     const vueltas = Math.max(0, state.drawPoints.length - 1);
     const vTxt = vueltas > 0 ? ` | ${vueltas} vuelta${vueltas > 1 ? 's' : ''}` : '';
     document.getElementById('statusLen').textContent = `${state.wiringTickCount === 3 ? 3 : 2} líneas | R=${getWiringCornerRadius().toFixed(2)} m${vTxt}`;
-    document.getElementById('statusAngle').textContent = `Catetos ${cOrd}`;
+    document.getElementById('statusAngle').textContent = actOrd === 'direct' ? 'Directo' : `Catetos ${cOrd}`;
   } else if (state.activeTool === 'wiringBoard') {
     segSpan.style.display = 'inline';
-    const cOrd = state.wiringCornerOrder === 'hv' ? 'H→V' : 'V→H';
+    const actOrd = getWiringCornerOrder();
+    const cOrd = getWiringCornerOrderLabel(actOrd, true);
     document.getElementById('statusLen').textContent = `${state.wiringBoardTickCount === 3 ? 3 : 2} líneas | R=${getWiringCornerRadius().toFixed(2)} m`;
     document.getElementById('statusAngle').textContent = `Ref. TA ${cOrd}`;
   } else if (state.activeTool === 'scale' && state.scaleBasePoint) {
